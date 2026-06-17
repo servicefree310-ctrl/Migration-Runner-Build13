@@ -850,7 +850,7 @@ export default function Trade() {
               <div className="grid grid-cols-3 text-[10px] text-muted-foreground py-1 px-1 sticky top-0 bg-card/40 backdrop-blur z-10">
                 <span>Price ({quote})</span>
                 <span className="text-right">Amount ({base})</span>
-                <span className="text-right">Total</span>
+                <span className="text-right">Total ({quote})</span>
               </div>
               {/* Asks reversed (lowest near spread) */}
               {(() => {
@@ -858,11 +858,17 @@ export default function Trade() {
                 const totalAskQty = asks.reduce((s, [, q]) => s + q, 0) || 1;
                 let cumAsk = 0;
                 const cumAsks: number[] = [];
-                for (const [, q] of asks) { cumAsk += q; cumAsks.push(cumAsk); }
+                let cumAskVal = 0;
+                const cumAskVals: number[] = [];
+                for (const [px, q] of asks) {
+                  cumAsk += q;    cumAsks.push(cumAsk);
+                  cumAskVal += px * q; cumAskVals.push(cumAskVal);
+                }
                 return asks.slice().reverse().map(([px, qty], i) => {
-                  const cumIdx = bookRows - 1 - i;
+                  const cumIdx = asks.length - 1 - i;
                   const cumPct = ((cumAsks[cumIdx] ?? 0) / totalAskQty) * 100;
                   const rowPct = (qty / (maxAskQty || 1)) * 100;
+                  const totalVal = cumAskVals[cumIdx] ?? 0;
                   return (
                     <button
                       key={`ask-${i}`}
@@ -874,7 +880,7 @@ export default function Trade() {
                       <div className="absolute right-0 top-0 bottom-0 bg-destructive/[0.14] pointer-events-none" style={{ width: `${rowPct}%` }} />
                       <span className="relative text-destructive tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 4)}</span>
                       <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 4)}</span>
-                      <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(cumAsks[cumIdx] ?? 0, 2)}</span>
+                      <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(totalVal, quote === "INR" ? 0 : 2)}</span>
                     </button>
                   );
                 });
@@ -894,8 +900,10 @@ export default function Trade() {
                 const bids = orderbook.bids.slice(0, bookRows);
                 const totalBidQty = bids.reduce((s, [, q]) => s + q, 0) || 1;
                 let cumBid = 0;
+                let cumBidVal = 0;
                 return bids.map(([px, qty], i) => {
                   cumBid += qty;
+                  cumBidVal += px * qty;
                   const cumPct = (cumBid / totalBidQty) * 100;
                   const rowPct = (qty / (maxBidQty || 1)) * 100;
                   return (
@@ -909,7 +917,7 @@ export default function Trade() {
                       <div className="absolute right-0 top-0 bottom-0 bg-success/[0.14] pointer-events-none" style={{ width: `${rowPct}%` }} />
                       <span className="relative text-success tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 4)}</span>
                       <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 4)}</span>
-                      <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(cumBid, 2)}</span>
+                      <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(cumBidVal, quote === "INR" ? 0 : 2)}</span>
                     </button>
                   );
                 });
