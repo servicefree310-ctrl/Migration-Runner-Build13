@@ -119,7 +119,7 @@ export default function Invite() {
             />
             {/* Left-side gradient overlay so text always reads */}
             <div className="absolute inset-0 bg-gradient-to-r from-black via-black/75 to-black/10" />
-            <div className="absolute inset-0 bg-gradient-to-t from-zinc-950 via-transparent to-transparent" />
+            <div className="absolute inset-0 bg-gradient-to-t from-background via-background/40 to-transparent" />
 
             {/* Headline overlay */}
             <div className="absolute inset-0 flex items-center">
@@ -145,7 +145,7 @@ export default function Invite() {
         </Card>
 
         {/* ──────── Code / Link / Share card (full-width, below banner) ──────── */}
-        <Card className="bg-gradient-to-br from-zinc-950 to-zinc-900 border-amber-500/30 p-5 md:p-6 mt-4 -translate-y-2 md:-translate-y-6 shadow-2xl shadow-amber-500/5 relative z-10">
+        <Card className="bg-card border-amber-500/30 p-5 md:p-6 mt-4 -translate-y-2 md:-translate-y-6 shadow-2xl shadow-amber-500/5 relative z-10">
           <div className="grid lg:grid-cols-2 gap-5">
             <div>
               <div className="text-xs uppercase tracking-wide text-muted-foreground mb-1.5">Your referral code</div>
@@ -351,16 +351,16 @@ export default function Invite() {
                           </div>
                         </td>
                         <td className="px-3 py-2.5">
-                          <Badge variant="outline" className={`text-[10px] ${u.kycLevel >= 1 ? "border-emerald-500/30 text-emerald-300" : "border-border text-muted-foreground"}`}>
+                          <Badge variant="outline" className={`text-[10px] ${u.kycLevel >= 1 ? "border-emerald-500/30 text-emerald-600 dark:text-emerald-300" : "border-border text-muted-foreground"}`}>
                             L{u.kycLevel}
                           </Badge>
                         </td>
                         <td className="px-3 py-2.5 text-xs text-muted-foreground">{timeAgo(u.createdAt)}</td>
                         <td className="px-3 py-2.5 text-right">
                           {u.kycLevel >= 1 ? (
-                            <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[10px]">Earning</Badge>
+                            <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30 text-[10px]">Earning</Badge>
                           ) : (
-                            <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-300">Pending KYC</Badge>
+                            <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-600 dark:text-amber-300">Pending KYC</Badge>
                           )}
                         </td>
                       </tr>
@@ -412,10 +412,10 @@ export default function Invite() {
                   <tbody>
                     {(referQ.data?.commissions ?? []).map((c) => {
                       const sourceLabel: Record<string, { label: string; color: string }> = {
-                        trading_fee: { label: "Spot Trade", color: "bg-sky-500/15 text-sky-300 border-sky-500/30" },
-                        futures_fee: { label: "Futures",    color: "bg-violet-500/15 text-violet-300 border-violet-500/30" },
-                        ai_trading:  { label: "AI Trade",   color: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30" },
-                        earn_plan:   { label: "Earn",       color: "bg-amber-500/15 text-amber-300 border-amber-500/30" },
+                        trading_fee: { label: "Spot Trade", color: "bg-sky-500/15 text-sky-600 dark:text-sky-300 border-sky-500/30" },
+                        futures_fee: { label: "Futures",    color: "bg-violet-500/15 text-violet-600 dark:text-violet-300 border-violet-500/30" },
+                        ai_trading:  { label: "AI Trade",   color: "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30" },
+                        earn_plan:   { label: "Earn",       color: "bg-amber-500/15 text-amber-600 dark:text-amber-300 border-amber-500/30" },
                       };
                       const src = sourceLabel[c.sourceType] ?? { label: c.sourceType, color: "bg-muted text-muted-foreground border-border" };
                       return (
@@ -438,11 +438,11 @@ export default function Invite() {
                           </td>
                           <td className="px-3 py-2.5 text-right">
                             {c.bonusCredited ? (
-                              <Badge className="bg-emerald-500/15 text-emerald-300 border-emerald-500/30 text-[10px]">
+                              <Badge className="bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30 text-[10px]">
                                 Credited
                               </Badge>
                             ) : (
-                              <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-300">
+                              <Badge variant="outline" className="text-[10px] border-amber-500/30 text-amber-600 dark:text-amber-300">
                                 Pending
                               </Badge>
                             )}
@@ -586,7 +586,7 @@ function ShareBtn({
   const colorMap: Record<string, string> = {
     emerald: "hover:bg-emerald-500/10 hover:border-emerald-500/30 text-emerald-400",
     sky: "hover:bg-sky-500/10 hover:border-sky-500/30 text-sky-400",
-    zinc: "hover:bg-zinc-700/30 hover:border-zinc-600 text-zinc-200",
+    zinc: "hover:bg-muted hover:border-border text-foreground",
     rose: "hover:bg-rose-500/10 hover:border-rose-500/30 text-rose-400",
   };
   return (
@@ -638,7 +638,7 @@ function StepCard({
   };
   return (
     <Card className="p-5 border-border relative overflow-hidden">
-      <div className="absolute top-3 right-4 text-4xl font-black text-zinc-900 select-none">{n}</div>
+      <div className="absolute top-3 right-4 text-4xl font-black text-foreground/8 select-none">{n}</div>
       <div className={`relative w-10 h-10 rounded-xl border flex items-center justify-center ${accents[accent]}`}>
         {icon}
       </div>
@@ -656,7 +656,7 @@ function TierRow({
   return (
     <div className={`flex items-center justify-between p-2.5 rounded-lg border ${active ? "border-amber-500/40 bg-amber-500/5" : "border-border/60"}`}>
       <div className="flex items-center gap-2.5">
-        <div className={`h-7 w-7 rounded-md flex items-center justify-center ${highlight ? "bg-gradient-to-br from-amber-500 to-orange-500 text-black" : color === "amber" ? "bg-amber-500/15 text-amber-400" : "bg-zinc-700/30 text-foreground/80"}`}>
+        <div className={`h-7 w-7 rounded-md flex items-center justify-center ${highlight ? "bg-gradient-to-br from-amber-500 to-orange-500 text-black" : color === "amber" ? "bg-amber-500/15 text-amber-400" : "bg-muted text-foreground/70"}`}>
           <Award className="h-3.5 w-3.5" />
         </div>
         <div>
