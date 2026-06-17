@@ -402,7 +402,9 @@ async function runBotForPair(bot: any, uid: number) {
         filledQty: "0", avgPrice: "0",
         status: "open", isBot: 1, botId: bot.id,
       }).returning();
-      const result = await tryMatch(mktOrder.id);
+      // Heartbeat only needs to print 1 trade (top-of-book touch).
+      // Chase/burst/bigOrder can sweep multiple levels as intended.
+      const result = await tryMatch(mktOrder.id, { maxFills: marketReason === "heartbeat" ? 1 : 200 });
       // If no opposing orders exist in the book yet, cancel the dangling open order
       if (result.trades === 0) {
         await db.update(ordersTable)

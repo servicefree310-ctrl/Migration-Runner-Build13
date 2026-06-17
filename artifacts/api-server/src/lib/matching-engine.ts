@@ -70,7 +70,7 @@ function spotOrInr(symbol: string | undefined) { return symbol === "INR" ? "inr"
 // hitting the taker as a maker writes the new payload, and a separate post-
 // match reconciliation by the original caller then overwrites it with the
 // older snapshot.
-export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: number; takerInBook?: boolean }): Promise<{ trades: number; remainingQty: number; status: string }> {
+export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: number; takerInBook?: boolean; maxFills?: number }): Promise<{ trades: number; remainingQty: number; status: string }> {
   if (!engineEnabled) return { trades: 0, remainingQty: 0, status: "disabled" };
   const r = getRedis();
   if (!r) return { trades: 0, remainingQty: 0, status: "no-redis" };
@@ -78,11 +78,12 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
   let totalTrades = 0;
   let finalStatus = "open";
   let finalRemaining = 0;
+  const maxFills = opts?.maxFills ?? 200;
 
   // Cap iterations to avoid infinite loops on weird data, but keep it
   // generous so a single market or limit order can fully sweep many price
   // levels of bot/maker liquidity in one placement.
-  for (let iter = 0; iter < 200; iter++) {
+  for (let iter = 0; iter < maxFills; iter++) {
     engineStats.matchesAttempted++;
     let matchExecuted = false;
     let staleRemoved = false;
