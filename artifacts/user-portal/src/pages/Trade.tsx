@@ -387,7 +387,7 @@ export default function Trade() {
   // ─── DB-backed recent trades (fallback when Redis / WS is empty) ──
   // Polls every 15s so newly executed trades always appear even when
   // the matching engine's Redis list is stale or empty.
-  const { data: dbTradesRaw } = useQuery<any[]>({
+  const { data: dbTradesRaw, isLoading: dbTradesLoading } = useQuery<any[]>({
     queryKey: ["recent-trades-db", pairId],
     queryFn: () => get(`/recent-trades?pairId=${pairId}&limit=100`),
     enabled: !!pairId,
@@ -915,7 +915,29 @@ export default function Trade() {
                 });
               })()}
               {orderbook.bids.length === 0 && orderbook.asks.length === 0 && (
-                <div className="py-6 text-center text-muted-foreground text-xs">Awaiting order flow</div>
+                <div className="animate-pulse px-1 py-1 space-y-[3px]">
+                  {/* Ask shimmer rows — red tint */}
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <div key={`ask-sh-${i}`} className="grid grid-cols-3 py-[2px] gap-2">
+                      <div className="h-3 rounded bg-destructive/20" style={{ width: `${55 + Math.random() * 35}%` }} />
+                      <div className="h-3 rounded bg-muted/40 ml-auto" style={{ width: `${40 + Math.random() * 40}%` }} />
+                      <div className="h-3 rounded bg-muted/30 ml-auto" style={{ width: `${30 + Math.random() * 40}%` }} />
+                    </div>
+                  ))}
+                  {/* Spread shimmer */}
+                  <div className="my-1 border-y border-border bg-muted/20 px-2 py-1.5 flex items-center gap-3">
+                    <div className="h-4 w-20 rounded bg-muted/50" />
+                    <div className="h-3 w-24 rounded bg-muted/30 ml-auto" />
+                  </div>
+                  {/* Bid shimmer rows — green tint */}
+                  {Array.from({ length: 10 }).map((_, i) => (
+                    <div key={`bid-sh-${i}`} className="grid grid-cols-3 py-[2px] gap-2">
+                      <div className="h-3 rounded bg-success/20" style={{ width: `${55 + Math.random() * 35}%` }} />
+                      <div className="h-3 rounded bg-muted/40 ml-auto" style={{ width: `${40 + Math.random() * 40}%` }} />
+                      <div className="h-3 rounded bg-muted/30 ml-auto" style={{ width: `${30 + Math.random() * 40}%` }} />
+                    </div>
+                  ))}
+                </div>
               )}
             </div>
           </div>
@@ -956,7 +978,7 @@ export default function Trade() {
               </div>
               <span className="text-[10px] text-muted-foreground">
                 {tradeFeed === "market"
-                  ? `${(trades.length > 0 ? trades : dbTrades).length} prints`
+                  ? (trades.length === 0 && dbTradesLoading ? "loading…" : `${(trades.length > 0 ? trades : dbTrades).length} prints`)
                   : `${myTrades.length} fills`}
               </span>
             </div>
@@ -976,7 +998,18 @@ export default function Trade() {
                   <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
                 </div>
               ))}
-              {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && (
+              {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && dbTradesLoading && (
+                <div className="animate-pulse px-1 py-1 space-y-[3px]">
+                  {Array.from({ length: 18 }).map((_, i) => (
+                    <div key={`tr-sh-${i}`} className="grid grid-cols-3 py-[2px] px-1 gap-2">
+                      <div className={`h-3 rounded ${i % 3 === 0 ? "bg-destructive/25" : "bg-success/20"}`} style={{ width: `${50 + Math.random() * 40}%` }} />
+                      <div className="h-3 rounded bg-muted/40 ml-auto" style={{ width: `${35 + Math.random() * 45}%` }} />
+                      <div className="h-3 rounded bg-muted/30 ml-auto" style={{ width: `${30 + Math.random() * 35}%` }} />
+                    </div>
+                  ))}
+                </div>
+              )}
+              {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && !dbTradesLoading && (
                 <div className="py-6 text-center text-muted-foreground text-xs">No recent trades</div>
               )}
               {tradeFeed === "mine" && myTrades.length === 0 && (
