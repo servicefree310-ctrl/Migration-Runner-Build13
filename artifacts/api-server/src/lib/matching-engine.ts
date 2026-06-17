@@ -635,8 +635,59 @@ export async function getDepth(symbol: string, levels = 20) {
 
 export async function getRecentTrades(symbol: string, limit = 50) {
   const r = getRedis();
-  if (!r) return [];
   symbol = normalizeSymbol(symbol);
-  const raws = await r.lrange(`trades:${symbol}`, 0, limit - 1);
-  return raws.map(s => { try { return JSON.parse(s); } catch { return null; } }).filter(Boolean);
+
+  // ── 1. Try Redis first (fastest path) ─────────────────────────────────
+  if (r) {
+    const raws = await r.lrange(`trades:${symbol}`, 0, limit - 1);
+    const parsed = raws
+      .map(s => { try { return JSON.parse(s); } catch { return null; } })
+      .filter(Boolean);
+    if (parsed.length > 0) return parsed;
+  }
+
+  // ── 2. Redis empty / unavailable — fall back to DB (taker rows only) ──
+  // This covers the server-restart case where the in-memory Redis list
+  // hasn't been warm yet but the DB already holds historical fills.
+  const [pair] = await db.select({ id: pairsTable.id })
+    .from(pairsTable)
+    .where(sql`upper(replace(${pairsTable.symbol}, '/', '')) = ${symbol}`)
+    .limit(1);
+  if (!pair) return [];
+
+  const rows = await db.select({
+    id: tradesTable.id,
+    pairId: tradesTable.pairId,
+    side: tradesTable.side,
+    price: tradesTable.price,
+    qty: tradesTable.qty,
+    createdAt: tradesTable.createdAt,
+  }).from(tradesTable)
+    .where(and(eq(tradesTable.pairId, pair.id), eq(tradesTable.isTaker, 1)))
+    .orderBy(desc(tradesTable.createdAt))
+    .limit(limit);
+
+  if (rows.length === 0) return [];
+
+  // ── 3. Warm Redis from DB so next call is served from cache ────────────
+  if (r) {
+    try {
+      // Push oldest-first so newest ends up at the head of the list
+      const payloads = [...rows].reverse().map(row => JSON.stringify({
+        id: row.id, pairId: row.pairId, side: row.side,
+        price: Number(row.price), qty: Number(row.qty),
+        ts: new Date(row.createdAt as any).getTime(),
+      }));
+      if (payloads.length > 0) {
+        await r.lpush(`trades:${symbol}`, ...payloads);
+        await r.ltrim(`trades:${symbol}`, 0, 199);
+      }
+    } catch { /* non-fatal */ }
+  }
+
+  return rows.map(row => ({
+    id: row.id, pairId: row.pairId, side: row.side,
+    price: Number(row.price), qty: Number(row.qty),
+    ts: new Date(row.createdAt as any).getTime(),
+  }));
 }

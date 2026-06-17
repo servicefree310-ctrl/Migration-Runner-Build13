@@ -380,6 +380,16 @@ async function runBotForPair(bot: any, uid: number) {
       marketReason = `momentum burst ${momentumBps.toFixed(1)}bps`;
     }
 
+    // (d) Heartbeat — if no trigger matched but cooldown has elapsed,
+    //     emit a small randomised fill to keep the tape alive.
+    // This ensures Recent Trades always shows activity even on stable-price
+    // pairs where momentum / big-order conditions never fire.
+    if (!marketSide && cooledDown) {
+      marketSide = Math.random() > 0.5 ? "buy" : "sell";
+      marketQty  = baseSize * Number(bot.marketTakerSizeMult) * (0.3 + Math.random() * 0.5);
+      marketReason = "heartbeat";
+    }
+
     if (marketSide && marketQty > 0) {
       const indexPx = roundPrice(mid);
       const [mktOrder] = await db.insert(ordersTable).values({
