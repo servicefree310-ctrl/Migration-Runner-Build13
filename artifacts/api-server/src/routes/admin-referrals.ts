@@ -11,12 +11,20 @@ const requireAdmin = requireRole("admin", "superadmin");
 // ── Unified referral config stored in settingsTable ────────────────────────
 export const REFERRAL_CONFIG_KEY = "referral.config";
 
+export interface ReferralTier {
+  name: string;
+  minInvites: number;
+  maxInvites: number | null; // null = unlimited (last tier)
+  pct: number;               // absolute trading commission % for this tier
+}
+
 export interface ReferralConfig {
   enabled: boolean;
   registrationBonus: number;
   trading: Record<string, number>; // level "1"-"5" → % of fee
   ai: Record<string, number>;      // level "1"-"5" → % of AI profit
   earn: Record<string, number>;    // level "1"-"5" → % of earn interest
+  tiers: ReferralTier[];           // Bronze / Silver / Gold etc.
 }
 
 export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
@@ -25,6 +33,11 @@ export const DEFAULT_REFERRAL_CONFIG: ReferralConfig = {
   trading: { "1": 30, "2": 15, "3": 8, "4": 4, "5": 2 },
   ai:      { "1": 5,  "2": 3,  "3": 2, "4": 1, "5": 0.5 },
   earn:    { "1": 3,  "2": 2,  "3": 1, "4": 0.5, "5": 0.25 },
+  tiers: [
+    { name: "Bronze", minInvites: 0,  maxInvites: 9,    pct: 30 },
+    { name: "Silver", minInvites: 10, maxInvites: 49,   pct: 32 },
+    { name: "Gold",   minInvites: 50, maxInvites: null, pct: 35 },
+  ],
 };
 
 export async function loadReferralConfig(): Promise<ReferralConfig> {
@@ -40,6 +53,9 @@ export async function loadReferralConfig(): Promise<ReferralConfig> {
           trading:           { ...DEFAULT_REFERRAL_CONFIG.trading, ...(parsed.trading ?? {}) },
           ai:                { ...DEFAULT_REFERRAL_CONFIG.ai,      ...(parsed.ai      ?? {}) },
           earn:              { ...DEFAULT_REFERRAL_CONFIG.earn,    ...(parsed.earn    ?? {}) },
+          tiers:             Array.isArray(parsed.tiers) && parsed.tiers.length > 0
+                               ? parsed.tiers
+                               : DEFAULT_REFERRAL_CONFIG.tiers,
         };
       }
     }
@@ -47,13 +63,26 @@ export async function loadReferralConfig(): Promise<ReferralConfig> {
   return { ...DEFAULT_REFERRAL_CONFIG };
 }
 
+/** Compute tier for a user given their KYC-verified invite count. */
+export function computeReferralTier(kycInvites: number, tiers: ReferralTier[]): ReferralTier {
+  const sorted = [...tiers].sort((a, b) => b.minInvites - a.minInvites);
+  return sorted.find(t => kycInvites >= t.minInvites) ?? tiers[0] ?? DEFAULT_REFERRAL_CONFIG.tiers[0];
+}
+
 const LevelRatesSchema = z.record(z.string(), z.number().min(0).max(100));
+const ReferralTierSchema = z.object({
+  name:       z.string().min(1).max(32),
+  minInvites: z.number().int().min(0),
+  maxInvites: z.union([z.number().int().min(0), z.null()]),
+  pct:        z.number().min(0).max(100),
+});
 const ReferralConfigSchema = z.object({
   enabled:           z.boolean(),
   registrationBonus: z.number().min(0).max(1000),
   trading:           LevelRatesSchema,
   ai:                LevelRatesSchema,
   earn:              LevelRatesSchema,
+  tiers:             z.array(ReferralTierSchema).min(1),
 });
 
 // ── GET /admin/referral-settings ──────────────────────────────────────────

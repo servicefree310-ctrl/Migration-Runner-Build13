@@ -596,13 +596,19 @@ router.get("/refer/stats", requireAuth, async (req, res): Promise<void> => {
     .orderBy(sql`${referralsTable.createdAt} DESC`)
     .limit(200);
 
+  const referredKycCount = referredUsers.filter(u => (u.kycLevel ?? 0) >= 1).length;
+  const { computeReferralTier } = await import("./admin-referrals");
+  const currentTier = computeReferralTier(referredKycCount, referralConfig.tiers);
+
   res.json({
     referralCode:      me[0]?.code ?? null,
     referredCount,
-    referredKycCount:  referredUsers.filter(u => (u.kycLevel ?? 0) >= 1).length,
+    referredKycCount,
     estimatedEarnings: parseFloat(totalEarnings.toFixed(4)),
     creditedEarnings:  parseFloat(creditedEarnings.toFixed(4)),
-    commissionPct:     referralConfig.trading["1"] ?? 30,
+    commissionPct:     currentTier.pct,
+    tiers:             referralConfig.tiers,
+    currentTierName:   currentTier.name,
     recent:            referredUsers,
     commissions:       allBonusRows.map(r => ({
       id:           r.id,

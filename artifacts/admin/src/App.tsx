@@ -58,6 +58,7 @@ import InstrumentsAdminPage from "@/pages/instruments-admin";
 import BrokerApplicationsPage from "@/pages/broker-applications";
 import AITradingPlansPage from "@/pages/ai-trading-plans";
 import ExchangeSettingsPage from "@/pages/exchange-settings";
+import ReferralSettingsPage from "@/pages/referral-settings";
 import FeaturesPage from "@/pages/features";
 import CopyTradingAdminPage from "@/pages/copy-trading-admin";
 import WalletManagerPage from "@/pages/wallet-manager";
@@ -146,6 +147,7 @@ function Protected() {
         <Route path="/earn" component={EarnPage} />
         <Route path="/ai-trading-plans" component={AITradingPlansPage} />
         <Route path="/banners" component={BannersPage} />
+        <Route path="/referral-settings" component={ReferralSettingsPage} />
         <Route path="/promotions" component={PromotionsPage} />
         <Route path="/announcements" component={AnnouncementsCmsPage} />
         <Route path="/news" component={NewsCmsPage} />

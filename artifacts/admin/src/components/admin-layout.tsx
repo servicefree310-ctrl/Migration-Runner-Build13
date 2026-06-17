@@ -120,6 +120,7 @@ const NAV_SECTIONS: NavSection[] = [
     label: "Earn & CMS",
     items: [
       { href: "/earn",                    label: "Earn Products",       icon: PiggyBank,   roles: ["support", "admin", "superadmin"] },
+      { href: "/referral-settings",       label: "Referral Program",    icon: Gem,         roles: ["admin", "superadmin"] },
       { href: "/ai-trading-plans",        label: "AI Trading Plans",    icon: Bot,         roles: ["admin", "superadmin"] },
       { href: "/team",                    label: "Team Members",        icon: Users,       roles: ["marketing", "admin", "superadmin"] },
       { href: "/company-media",           label: "Company Images",      icon: Building2,   roles: ["marketing", "admin", "superadmin"] },

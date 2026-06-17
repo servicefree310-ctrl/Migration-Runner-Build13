@@ -32,6 +32,13 @@ type CommissionRow = {
   createdAt: string;
 };
 
+type ReferralTier = {
+  name: string;
+  minInvites: number;
+  maxInvites: number | null;
+  pct: number;
+};
+
 type ReferStats = {
   referralCode: string | null;
   referredCount: number;
@@ -39,6 +46,8 @@ type ReferStats = {
   estimatedEarnings: number;
   creditedEarnings: number;
   commissionPct: number;
+  tiers: ReferralTier[];
+  currentTierName: string;
   recent: Array<{ id: number; name: string; kycLevel: number; createdAt: string }>;
   commissions: CommissionRow[];
 };
@@ -78,6 +87,12 @@ export default function Invite() {
   const earningsUsdt   = referQ.data?.estimatedEarnings ?? 0;
   const creditedUsdt   = referQ.data?.creditedEarnings ?? 0;
   const commissionPct  = referQ.data?.commissionPct ?? 30;
+  const liveTiers      = referQ.data?.tiers ?? [
+    { name: "Bronze", minInvites: 0,  maxInvites: 9,    pct: 30 },
+    { name: "Silver", minInvites: 10, maxInvites: 49,   pct: 32 },
+    { name: "Gold",   minInvites: 50, maxInvites: null, pct: 35 },
+  ];
+  const currentTierName = referQ.data?.currentTierName ?? liveTiers[0].name;
   const conversionRate = totalInvites > 0 ? Math.round((kycInvites / totalInvites) * 100) : 0;
   const earningsInr    = inrRate > 0 ? earningsUsdt * inrRate : null;
 
@@ -236,8 +251,8 @@ export default function Invite() {
           <StatCard
             icon={<Trophy className="h-5 w-5" />}
             label="Tier"
-            value={totalInvites >= 50 ? "Gold" : totalInvites >= 10 ? "Silver" : "Bronze"}
-            sub={totalInvites >= 50 ? `${commissionPct + 5}% boost` : totalInvites >= 10 ? `${commissionPct + 2}% boost` : `${commissionPct}% standard`}
+            value={currentTierName}
+            sub={`${commissionPct}% commission`}
             color="violet"
             testId="stat-tier"
           />
@@ -282,9 +297,24 @@ export default function Invite() {
               <h3 className="font-bold">Commission tiers</h3>
             </div>
             <div className="space-y-2.5">
-              <TierRow name="Bronze" range="0–9 invites" pct={`${commissionPct}%`} active={totalInvites < 10} color="amber" />
-              <TierRow name="Silver" range="10–49 invites" pct={`${commissionPct + 2}%`} active={totalInvites >= 10 && totalInvites < 50} color="zinc" />
-              <TierRow name="Gold" range="50+ invites" pct={`${commissionPct + 5}%`} active={totalInvites >= 50} color="amber" highlight />
+              {liveTiers.map((tier, i) => {
+                const isActive = currentTierName === tier.name;
+                const isLast = i === liveTiers.length - 1;
+                const range = tier.maxInvites == null
+                  ? `${tier.minInvites}+ invites`
+                  : `${tier.minInvites}–${tier.maxInvites} invites`;
+                return (
+                  <TierRow
+                    key={tier.name}
+                    name={tier.name}
+                    range={range}
+                    pct={`${tier.pct}%`}
+                    active={isActive}
+                    color={isLast ? "amber" : "zinc"}
+                    highlight={isLast}
+                  />
+                );
+              })}
             </div>
             <Separator className="my-4" />
             <div className="space-y-2 text-xs text-muted-foreground">
