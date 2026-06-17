@@ -1033,44 +1033,44 @@ function AiTradingSection() {
   return (
     <section className="relative w-full py-16 sm:py-20 overflow-hidden">
       {/* Background */}
-      <div className="absolute inset-0 bg-gradient-to-br from-[#0d0d1a] via-background to-[#0d0a1a]" />
-      <div className="absolute inset-0 opacity-[0.06] pointer-events-none"
+      <div className="absolute inset-0 bg-gradient-to-br from-slate-100 via-background to-violet-50 dark:from-[#0d0d1a] dark:via-background dark:to-[#0d0a1a]" />
+      <div className="absolute inset-0 opacity-[0.04] dark:opacity-[0.06] pointer-events-none"
         style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgba(139,92,246,0.8) 1px, transparent 0)", backgroundSize: "32px 32px" }} />
-      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-violet-500/40 to-transparent" />
-      <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-violet-500/40 to-transparent" />
+      <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-violet-500/30 to-transparent" />
+      <div className="absolute bottom-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-violet-500/30 to-transparent" />
       {/* Orbs */}
-      <div className="absolute -top-24 right-1/4 h-80 w-80 rounded-full bg-violet-600/12 blur-3xl pointer-events-none" />
-      <div className="absolute bottom-0 left-1/4 h-64 w-64 rounded-full bg-amber-500/8 blur-3xl pointer-events-none" />
-      <div className="absolute top-1/2 right-0 h-48 w-48 rounded-full bg-fuchsia-600/10 blur-3xl pointer-events-none" />
+      <div className="absolute -top-24 right-1/4 h-80 w-80 rounded-full bg-violet-600/8 dark:bg-violet-600/12 blur-3xl pointer-events-none" />
+      <div className="absolute bottom-0 left-1/4 h-64 w-64 rounded-full bg-amber-500/6 dark:bg-amber-500/8 blur-3xl pointer-events-none" />
+      <div className="absolute top-1/2 right-0 h-48 w-48 rounded-full bg-fuchsia-600/8 dark:bg-fuchsia-600/10 blur-3xl pointer-events-none" />
 
       <div className="relative container mx-auto px-4 grid lg:grid-cols-2 gap-12 lg:gap-16 items-center">
 
         {/* ── LEFT: COPY ─────────────────────────────────────────── */}
         <Reveal className="space-y-6">
           {/* Badge */}
-          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full border border-violet-500/30 bg-violet-500/10 text-violet-200 text-xs font-bold">
+          <div className="inline-flex items-center gap-2.5 px-4 py-2 rounded-full border border-violet-500/40 bg-violet-500/10 text-violet-700 dark:text-violet-200 text-xs font-bold">
             <span className="relative flex h-2 w-2">
               <span className="absolute inline-flex h-full w-full rounded-full bg-violet-400 animate-ping opacity-60" />
               <span className="relative inline-flex rounded-full h-2 w-2 bg-violet-400" />
             </span>
             AI-Powered Trading Engine
-            <Sparkles className="h-3.5 w-3.5 text-amber-400" />
+            <Sparkles className="h-3.5 w-3.5 text-amber-500" />
           </div>
 
           {/* Headline */}
           <div className="space-y-2">
-            <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1] text-white">
+            <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1] text-foreground">
               Let AI do the<br />
               market analysis
             </h2>
             <h2 className="text-2xl sm:text-4xl lg:text-5xl font-black tracking-tight leading-[1.1]">
-              <span className="bg-gradient-to-r from-violet-400 via-fuchsia-400 to-amber-400 bg-clip-text text-transparent">
+              <span className="bg-gradient-to-r from-violet-600 via-fuchsia-500 to-amber-500 dark:from-violet-400 dark:via-fuchsia-400 dark:to-amber-400 bg-clip-text text-transparent">
                 while you stay ahead
               </span>
             </h2>
           </div>
 
-          <p className="text-zinc-400 leading-relaxed text-sm sm:text-base max-w-lg">
+          <p className="text-muted-foreground leading-relaxed text-sm sm:text-base max-w-lg">
             Zebvix AI scans live momentum, volume spikes, RSI divergence &amp; support/resistance in real-time
             across every market — then fires a BUY / SELL / HOLD signal with a confidence score directly
             inside your trade terminal. One tap to apply.
@@ -1079,13 +1079,13 @@ function AiTradingSection() {
           {/* Stats row */}
           <div className="grid grid-cols-3 gap-3">
             {[
-              { value: "12,400+", label: "Signals today",  color: "text-violet-300" },
-              { value: "78%",     label: "Avg. win rate",  color: "text-amber-400"  },
-              { value: "23",      label: "Markets scanned",color: "text-fuchsia-400" },
+              { value: "12,400+", label: "Signals today",   color: "text-violet-600 dark:text-violet-300" },
+              { value: "78%",     label: "Avg. win rate",   color: "text-amber-500 dark:text-amber-400"   },
+              { value: "23",      label: "Markets scanned", color: "text-fuchsia-600 dark:text-fuchsia-400" },
             ].map(st => (
-              <div key={st.label} className="rounded-2xl border border-white/8 bg-white/4 backdrop-blur p-4 text-center">
+              <div key={st.label} className="rounded-2xl border border-border/60 bg-background/60 dark:bg-white/4 dark:border-white/8 backdrop-blur p-4 text-center">
                 <div className={`text-xl sm:text-2xl font-black tabular-nums ${st.color}`}>{st.value}</div>
-                <div className="text-[10px] text-zinc-500 mt-1 leading-tight">{st.label}</div>
+                <div className="text-[10px] text-muted-foreground mt-1 leading-tight">{st.label}</div>
               </div>
             ))}
           </div>
@@ -1093,16 +1093,16 @@ function AiTradingSection() {
           {/* Feature list */}
           <div className="space-y-2.5">
             {[
-              { icon: <Brain className="h-4 w-4" />,   title: "Multi-factor analysis",   desc: "RSI, MACD, volume, momentum & range position fused into one signal." },
-              { icon: <Zap className="h-4 w-4" />,     title: "One-tap auto-execution",  desc: "Signal applied to your order form instantly — you control the final trigger." },
-              { icon: <Shield className="h-4 w-4" />,  title: "Built-in risk controls",  desc: "Each signal comes with a risk rating and suggested stop-loss levels." },
-              { icon: <BarChart3 className="h-4 w-4" />, title: "Live PnL tracking",     desc: "Track AI suggestion performance in your portfolio dashboard." },
+              { icon: <Brain className="h-4 w-4" />,     title: "Multi-factor analysis",  desc: "RSI, MACD, volume, momentum & range position fused into one signal." },
+              { icon: <Zap className="h-4 w-4" />,       title: "One-tap auto-execution", desc: "Signal applied to your order form instantly — you control the final trigger." },
+              { icon: <Shield className="h-4 w-4" />,    title: "Built-in risk controls", desc: "Each signal comes with a risk rating and suggested stop-loss levels." },
+              { icon: <BarChart3 className="h-4 w-4" />, title: "Live PnL tracking",      desc: "Track AI suggestion performance in your portfolio dashboard." },
             ].map(f => (
-              <div key={f.title} className="flex items-start gap-3 p-3 rounded-xl border border-white/6 bg-white/3 hover:bg-white/6 transition-colors">
-                <div className="h-8 w-8 rounded-lg bg-violet-500/20 text-violet-300 flex items-center justify-center shrink-0 mt-0.5">{f.icon}</div>
+              <div key={f.title} className="flex items-start gap-3 p-3 rounded-xl border border-border/50 bg-background/50 dark:bg-white/3 dark:border-white/6 hover:bg-muted/40 dark:hover:bg-white/6 transition-colors">
+                <div className="h-8 w-8 rounded-lg bg-violet-500/15 dark:bg-violet-500/20 text-violet-600 dark:text-violet-300 flex items-center justify-center shrink-0 mt-0.5">{f.icon}</div>
                 <div>
-                  <div className="text-sm font-semibold text-white">{f.title}</div>
-                  <div className="text-[11px] text-zinc-500 mt-0.5 leading-relaxed">{f.desc}</div>
+                  <div className="text-sm font-semibold text-foreground">{f.title}</div>
+                  <div className="text-[11px] text-muted-foreground mt-0.5 leading-relaxed">{f.desc}</div>
                 </div>
               </div>
             ))}
@@ -1110,10 +1110,10 @@ function AiTradingSection() {
 
           {/* CTAs */}
           <div className="flex flex-wrap gap-3 pt-1">
-            <Button size="lg" className="h-12 px-6 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-xl shadow-violet-900/30" asChild>
+            <Button size="lg" className="h-12 px-6 bg-gradient-to-r from-violet-600 to-purple-600 hover:from-violet-500 hover:to-purple-500 text-white font-bold rounded-xl shadow-xl shadow-violet-500/25" asChild>
               <Link href="/trade/BTC_INR">Try AI on BTC <ArrowRight className="ml-2 h-4 w-4" /></Link>
             </Button>
-            <Button size="lg" variant="outline" className="h-12 px-6 border-violet-500/30 text-violet-300 hover:bg-violet-500/10 rounded-xl" asChild>
+            <Button size="lg" variant="outline" className="h-12 px-6 border-violet-500/40 text-violet-600 dark:text-violet-300 hover:bg-violet-500/10 rounded-xl" asChild>
               <Link href="/ai-trading">View AI Plans</Link>
             </Button>
           </div>
@@ -1126,10 +1126,10 @@ function AiTradingSection() {
             <div className="absolute -inset-4 bg-gradient-to-br from-violet-500/20 via-fuchsia-500/10 to-amber-500/10 rounded-3xl blur-3xl pointer-events-none" />
 
             {/* Terminal card */}
-            <div className="relative rounded-2xl border border-violet-500/20 bg-zinc-950/95 shadow-2xl overflow-hidden backdrop-blur">
+            <div className="relative rounded-2xl border border-violet-500/25 bg-white dark:bg-zinc-950/95 shadow-2xl overflow-hidden backdrop-blur">
 
               {/* Terminal header bar */}
-              <div className="flex items-center justify-between px-4 py-3 border-b border-white/8 bg-white/3">
+              <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 dark:border-white/8 bg-muted/30 dark:bg-white/3">
                 <div className="flex items-center gap-3">
                   <div className="flex gap-1.5">
                     <span className="h-2.5 w-2.5 rounded-full bg-red-500/70" />
@@ -1137,44 +1137,44 @@ function AiTradingSection() {
                     <span className="h-2.5 w-2.5 rounded-full bg-green-500/70" />
                   </div>
                   <div className="flex items-center gap-2 ml-2">
-                    <Brain className="h-4 w-4 text-violet-400" />
-                    <span className="text-xs font-bold text-zinc-300 font-mono">Zebvix AI Engine</span>
-                    <span className="h-1.5 w-1.5 rounded-full bg-violet-400 animate-pulse" />
+                    <Brain className="h-4 w-4 text-violet-500" />
+                    <span className="text-xs font-bold text-foreground font-mono">Zebvix AI Engine</span>
+                    <span className="h-1.5 w-1.5 rounded-full bg-violet-500 animate-pulse" />
                   </div>
                 </div>
-                <div className="flex items-center gap-2 text-[10px] font-mono text-zinc-500">
-                  <span className="text-violet-400 animate-pulse">●</span> LIVE SCANNING
+                <div className="flex items-center gap-2 text-[10px] font-mono text-muted-foreground">
+                  <span className="text-violet-500 animate-pulse">●</span> LIVE SCANNING
                 </div>
               </div>
 
               {/* Scanner progress */}
-              <div className="px-4 py-2.5 border-b border-white/5 bg-black/20">
-                <div className="flex items-center justify-between text-[10px] font-mono text-zinc-500 mb-1.5">
+              <div className="px-4 py-2.5 border-b border-border/40 dark:border-white/5 bg-muted/20 dark:bg-black/20">
+                <div className="flex items-center justify-between text-[10px] font-mono text-muted-foreground mb-1.5">
                   <span>Market scan in progress — {scanRows.length} pairs</span>
-                  <span className="text-violet-400">{scanPct}%</span>
+                  <span className="text-violet-500">{scanPct}%</span>
                 </div>
-                <div className="h-1 bg-white/5 rounded-full overflow-hidden">
+                <div className="h-1 bg-muted dark:bg-white/5 rounded-full overflow-hidden">
                   <div className="h-full rounded-full bg-gradient-to-r from-violet-500 to-fuchsia-500 transition-all duration-150"
                     style={{ width: `${scanPct}%` }} />
                 </div>
               </div>
 
               {/* Scan rows — mini signal list */}
-              <div className="border-b border-white/5">
+              <div className="border-b border-border/40 dark:border-white/5">
                 {scanRows.map((row, i) => (
                   <div key={row.sym}
-                    className={`flex items-center justify-between px-4 py-2 border-b border-white/4 last:border-0 transition-colors ${i === activeSignal ? "bg-violet-500/8" : ""}`}>
+                    className={`flex items-center justify-between px-4 py-2 border-b border-border/30 dark:border-white/4 last:border-0 transition-colors ${i === activeSignal ? "bg-violet-500/8" : ""}`}>
                     <div className="flex items-center gap-2.5">
-                      <span className={`h-1.5 w-1.5 rounded-full ${row.conf > 70 ? "animate-pulse" : ""} ${i === activeSignal ? "bg-violet-400" : "bg-zinc-600"}`} />
-                      <span className="text-xs font-mono font-semibold text-zinc-300">{row.sym}</span>
+                      <span className={`h-1.5 w-1.5 rounded-full ${row.conf > 70 ? "animate-pulse" : ""} ${i === activeSignal ? "bg-violet-500" : "bg-muted-foreground/40"}`} />
+                      <span className="text-xs font-mono font-semibold text-foreground">{row.sym}</span>
                     </div>
                     <div className="flex items-center gap-3">
                       <div className="hidden sm:flex items-center gap-1.5">
-                        <div className="w-16 h-1 bg-white/8 rounded-full overflow-hidden">
+                        <div className="w-16 h-1 bg-muted dark:bg-white/8 rounded-full overflow-hidden">
                           <div className={`h-full rounded-full ${row.color === "text-success" ? "bg-success" : row.color === "text-destructive" ? "bg-destructive" : "bg-amber-400"}`}
                             style={{ width: `${row.conf}%` }} />
                         </div>
-                        <span className="text-[10px] font-mono text-zinc-500">{row.conf}%</span>
+                        <span className="text-[10px] font-mono text-muted-foreground">{row.conf}%</span>
                       </div>
                       <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-black border ${row.badge}`}>
                         {row.signal}
@@ -1189,28 +1189,28 @@ function AiTradingSection() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
                     <span className={`h-2 w-2 rounded-full ${s.dot} animate-pulse`} />
-                    <span className="text-xs font-bold text-zinc-300 font-mono">Active Signal — {s.pair}</span>
+                    <span className="text-xs font-bold text-foreground font-mono">Active Signal — {s.pair}</span>
                   </div>
-                  <span className="text-[9px] font-mono text-zinc-600">Updated just now</span>
+                  <span className="text-[9px] font-mono text-muted-foreground">Updated just now</span>
                 </div>
 
                 {/* Signal + confidence */}
                 <div className={`rounded-xl border ${s.bg} p-4`}>
                   <div className="flex items-start justify-between gap-4">
                     <div className="flex flex-col">
-                      <span className="text-[10px] text-zinc-500 font-mono mb-1">AI RECOMMENDATION</span>
+                      <span className="text-[10px] text-muted-foreground font-mono mb-1">AI RECOMMENDATION</span>
                       <div className="flex items-center gap-2">
                         {s.action === "BUY" ? <TrendingUp className={`h-6 w-6 ${s.color}`} /> :
                          s.action === "SELL" ? <TrendingDown className={`h-6 w-6 ${s.color}`} /> :
                          <Activity className={`h-6 w-6 ${s.color}`} />}
                         <span className={`text-3xl font-black ${s.color}`}>{s.action}</span>
                       </div>
-                      <span className="text-[11px] text-zinc-400 mt-1">{s.pair} · Momentum {s.momentum}</span>
+                      <span className="text-[11px] text-muted-foreground mt-1">{s.pair} · Momentum {s.momentum}</span>
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="text-[10px] text-zinc-500 mb-1">CONFIDENCE</div>
+                      <div className="text-[10px] text-muted-foreground mb-1">CONFIDENCE</div>
                       <div className={`text-2xl font-black tabular-nums ${s.color}`}>{s.conf}%</div>
-                      <div className="mt-1 w-16 h-1.5 bg-white/8 rounded-full overflow-hidden ml-auto">
+                      <div className="mt-1 w-16 h-1.5 bg-muted dark:bg-white/8 rounded-full overflow-hidden ml-auto">
                         <div className={`h-full rounded-full transition-all duration-700 ${s.action === "BUY" ? "bg-success" : s.action === "SELL" ? "bg-destructive" : "bg-amber-400"}`}
                           style={{ width: `${s.conf}%` }} />
                       </div>
@@ -1221,14 +1221,14 @@ function AiTradingSection() {
                 {/* Technical indicators */}
                 <div className="grid grid-cols-3 gap-2">
                   {[
-                    { label: "RSI", value: String(s.rsi), sub: s.rsi > 70 ? "Overbought" : s.rsi < 30 ? "Oversold" : "Neutral", color: s.rsi > 65 ? "text-amber-400" : "text-success" },
-                    { label: "MACD", value: s.macd, sub: "Signal line", color: s.macd === "Bullish" ? "text-success" : s.macd === "Bearish" ? "text-destructive" : "text-amber-400" },
-                    { label: "Volume", value: s.vol, sub: "vs avg", color: s.vol === "High" ? "text-violet-400" : "text-zinc-400" },
+                    { label: "RSI", value: String(s.rsi), sub: s.rsi > 70 ? "Overbought" : s.rsi < 30 ? "Oversold" : "Neutral", color: s.rsi > 65 ? "text-amber-500 dark:text-amber-400" : "text-success" },
+                    { label: "MACD", value: s.macd, sub: "Signal line", color: s.macd === "Bullish" ? "text-success" : s.macd === "Bearish" ? "text-destructive" : "text-amber-500 dark:text-amber-400" },
+                    { label: "Volume", value: s.vol, sub: "vs avg", color: s.vol === "High" ? "text-violet-600 dark:text-violet-400" : "text-muted-foreground" },
                   ].map(ind => (
-                    <div key={ind.label} className="rounded-lg bg-white/4 border border-white/6 p-2.5 text-center">
-                      <div className="text-[9px] font-mono text-zinc-600 uppercase tracking-wider">{ind.label}</div>
+                    <div key={ind.label} className="rounded-lg bg-muted/50 dark:bg-white/4 border border-border/50 dark:border-white/6 p-2.5 text-center">
+                      <div className="text-[9px] font-mono text-muted-foreground uppercase tracking-wider">{ind.label}</div>
                       <div className={`text-sm font-black mt-1 ${ind.color}`}>{ind.value}</div>
-                      <div className="text-[9px] text-zinc-600 mt-0.5">{ind.sub}</div>
+                      <div className="text-[9px] text-muted-foreground mt-0.5">{ind.sub}</div>
                     </div>
                   ))}
                 </div>
@@ -1240,8 +1240,8 @@ function AiTradingSection() {
                     s.action === "BUY"  ? "Price approaching key support zone" : s.action === "SELL" ? "RSI overbought — correction likely" : "Volume declining — wait for breakout",
                     "Above-average trading volume confirming",
                   ].map((r, i) => (
-                    <div key={i} className="flex items-center gap-2 text-[11px] text-zinc-400">
-                      <CircleCheck className="h-3.5 w-3.5 text-violet-400 shrink-0" />{r}
+                    <div key={i} className="flex items-center gap-2 text-[11px] text-muted-foreground">
+                      <CircleCheck className="h-3.5 w-3.5 text-violet-500 shrink-0" />{r}
                     </div>
                   ))}
                 </div>
@@ -1259,7 +1259,7 @@ function AiTradingSection() {
                 </Button>
 
                 {/* Disclaimer */}
-                <p className="text-[9px] text-zinc-600 text-center leading-tight">
+                <p className="text-[9px] text-muted-foreground/60 text-center leading-tight">
                   AI signals are suggestions only. Past performance ≠ future results. Trade at your own risk.
                 </p>
               </div>
