@@ -281,7 +281,7 @@ export default function Trade() {
   const [base, quote = "INR"] = symbol.split("/");
   const ticker = useTicker(symbol);
   const orderbook = useOrderbook(symbol, 25);
-  const trades = useRecentTrades(symbol, 30);
+  const trades = useRecentTrades(symbol, 100);
   const { user } = useAuth();
   const qc = useQueryClient();
   const { favs, toggle: toggleFav } = useFavorites();
@@ -389,7 +389,7 @@ export default function Trade() {
   // the matching engine's Redis list is stale or empty.
   const { data: dbTradesRaw } = useQuery<any[]>({
     queryKey: ["recent-trades-db", pairId],
-    queryFn: () => get(`/recent-trades?pairId=${pairId}&limit=25`),
+    queryFn: () => get(`/recent-trades?pairId=${pairId}&limit=100`),
     enabled: !!pairId,
     staleTime: 10_000,
     refetchInterval: 15_000,
@@ -960,15 +960,15 @@ export default function Trade() {
                   : `${myTrades.length} fills`}
               </span>
             </div>
-            <div className="flex-1 overflow-auto px-2 py-1 text-xs font-mono">
+            <div className="flex-1 min-h-0 overflow-y-auto px-2 py-1 text-xs font-mono">
               <div className="grid grid-cols-3 text-[10px] text-muted-foreground py-1 px-1 sticky top-0 bg-card/40 backdrop-blur z-10">
                 <span>Price ({quote})</span>
                 <span className="text-right">Amount ({base})</span>
                 <span className="text-right">Time</span>
               </div>
               {(tradeFeed === "market"
-                ? (trades.length > 0 ? trades : dbTrades)
-                : myTrades
+                ? (trades.length > 0 ? trades : dbTrades).slice(0, 100)
+                : myTrades.slice(0, 100)
               ).map((t, i) => (
                 <div key={i} className="grid grid-cols-3 py-[2px] px-1 hover:bg-muted/20 transition-colors rounded">
                   <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
