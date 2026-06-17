@@ -428,17 +428,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
         });
         break;
       case "bars":
-        s = chart.addSeries(BarSeries, { upColor: "#22c55e", downColor: "#ef4444", openVisible: true, thinBars: false });
+        s = chart.addSeries(BarSeries, {
+          upColor:     "#089981",
+          downColor:   "#f23645",
+          openVisible: true,
+          thinBars:    false,
+        });
         break;
       case "heikinashi":
       case "candles":
       default:
         s = chart.addSeries(CandlestickSeries, {
-          upColor:      "#22c55e",
-          downColor:    "#ef4444",
-          wickUpColor:  "#22c55e",
-          wickDownColor:"#ef4444",
-          borderVisible: false,
+          // Premium "hollow up, solid down" style — same as TradingView default
+          upColor:         "rgba(8,153,129,0.08)",  // near-transparent teal fill
+          downColor:       "#f23645",               // solid red fill
+          borderUpColor:   "#089981",               // teal border for up candle
+          borderDownColor: "#f23645",               // red border for down candle
+          wickUpColor:     "#089981",               // teal wick
+          wickDownColor:   "#c0392b",               // darker red wick
+          borderVisible:   true,
         });
         break;
     }

@@ -118,10 +118,12 @@ function roundPrice(price: number): string {
 function dynamicSpreadMult(currentMid: number, lastMid: number): number {
   if (lastMid <= 0) return 1;
   const moveBps = Math.abs(currentMid - lastMid) / lastMid * 10_000;
-  if (moveBps < 10)  return 1.0;
-  if (moveBps < 30)  return 1.3;
-  if (moveBps < 80)  return 1.8;
-  return 2.5;
+  // Tight spread policy: max 1.15× even during volatile moves so the book
+  // always shows a competitive, exchange-grade spread.
+  if (moveBps < 15)  return 1.0;
+  if (moveBps < 50)  return 1.07;
+  if (moveBps < 120) return 1.12;
+  return 1.15;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
