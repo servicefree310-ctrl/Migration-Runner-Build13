@@ -23,6 +23,7 @@ import {
   Maximize2,
   Minimize2,
   RotateCcw,
+  RefreshCw,
   Settings2,
   Camera,
   Check,
@@ -220,6 +221,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const [seedLoaded, setSeedLoaded] = useState(false);
   const [hover, setHover] = useState<{ candle: Candle; pct: number } | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [refreshKey, setRefreshKey]     = useState(0);
+  const [isRefreshing, setIsRefreshing] = useState(false);
 
   const liveCandles = useOhlcv(symbol, interval);
   const quote = useMemo(() => symbol.split("/")[1] || "USDT", [symbol]);
@@ -716,7 +719,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       }
     })();
     return () => { cancelled = true; };
-  }, [symbol, interval]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [symbol, interval, refreshKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Live OHLCV updates ────────────────────────────────────────
   useEffect(() => {
@@ -833,6 +836,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
   // ── Toolbar handlers ─────────────────────────────────────────
   const handleReset      = () => { chartRef.current?.timeScale().fitContent(); };
+  const handleRefreshData = () => {
+    if (isRefreshing) return;
+    setIsRefreshing(true);
+    setRefreshKey((k) => k + 1);
+    setTimeout(() => setIsRefreshing(false), 800);
+  };
   const handleFullscreen = async () => {
     const el = wrapperRef.current;
     if (!el) return;
@@ -1194,14 +1203,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
           <div className="flex-1 min-h-[280px] relative overflow-hidden">
             <div ref={containerRef} className="absolute inset-0" />
 
-            {/* Floating reset / fit-all button — bottom-right of chart */}
-            <button
-              onClick={handleReset}
-              title="Fit chart to full history"
-              className="absolute bottom-8 right-3 z-10 flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
-            >
-              <RotateCcw className="h-3.5 w-3.5" />
-            </button>
+            {/* Floating controls — bottom-right of chart */}
+            <div className="absolute bottom-8 right-3 z-10 flex flex-col gap-1">
+              {/* Refresh data */}
+              <button
+                onClick={handleRefreshData}
+                title="Refresh chart data"
+                className="flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
+              </button>
+              {/* Fit / reset zoom */}
+              <button
+                onClick={handleReset}
+                title="Fit chart to full history"
+                className="flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+              </button>
+            </div>
 
             {/* SVG overlay for trend lines */}
             <svg
