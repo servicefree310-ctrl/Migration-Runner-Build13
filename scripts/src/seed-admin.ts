@@ -8,14 +8,9 @@
  */
 import { db, usersTable, walletsTable, coinsTable } from "@workspace/db";
 import { eq, sql } from "drizzle-orm";
-import { createHash, randomBytes } from "crypto";
+import { randomBytes } from "crypto";
+import bcrypt from "bcryptjs";
 
-function sha256(s: string) {
-  return createHash("sha256").update(s).digest("hex");
-}
-function fakeHash(password: string): string {
-  return `$sha256$${sha256(password + "zebvix-seed")}`;
-}
 function uid8() {
   return randomBytes(4).toString("hex").toUpperCase();
 }
@@ -40,7 +35,7 @@ async function main() {
     const uidCode  = "ADM" + uid8();
     const [admin] = await db.insert(usersTable).values({
       email:          "admin@zebvix.com",
-      passwordHash:   fakeHash("Admin@123456"),
+      passwordHash:   await bcrypt.hash("Admin1234!", 10),
       name:           "Zebvix Admin",
       role:           "superadmin",
       kycLevel:       3,
