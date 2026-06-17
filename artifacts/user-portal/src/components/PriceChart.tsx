@@ -464,13 +464,13 @@ export function PriceChart({ symbol }: { symbol: string }) {
       case "candles":
       default:
         s = chart.addSeries(CandlestickSeries, {
-          // Premium "hollow up, solid down" style — same as TradingView default
-          upColor:         "rgba(8,153,129,0.08)",  // near-transparent teal fill
-          downColor:       "#f23645",               // solid red fill
-          borderUpColor:   "#089981",               // teal border for up candle
-          borderDownColor: "#f23645",               // red border for down candle
-          wickUpColor:     "#089981",               // teal wick
-          wickDownColor:   "#c0392b",               // darker red wick
+          // Solid TradingView-style candles — fully visible bodies
+          upColor:         "#089981",   // solid teal/green body
+          downColor:       "#f23645",   // solid red body
+          borderUpColor:   "#089981",   // green border
+          borderDownColor: "#f23645",   // red border
+          wickUpColor:     "#089981",   // green wick
+          wickDownColor:   "#f23645",   // red wick
           borderVisible:   true,
         });
         break;
