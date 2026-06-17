@@ -295,20 +295,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
     };
   }, []);
 
-  // ── Auto-scale price axis whenever visible time range changes ─
-  // Re-applying autoScale:true after every scroll/zoom ensures the Y-axis
-  // always snaps to the range of currently visible candles.
-  useEffect(() => {
-    const chart = chartRef.current;
-    if (!chart) return;
-    const handler = () => {
-      try {
-        chart.priceScale("right").applyOptions({ autoScale: true });
-      } catch { /* */ }
-    };
-    chart.timeScale().subscribeVisibleTimeRangeChange(handler);
-    return () => { try { chart.timeScale().unsubscribeVisibleTimeRangeChange(handler); } catch { /* */ } };
-  }, [/* run once after chart mounts */]);
+  // autoScale: true is set in chart creation — no manual subscription needed.
 
   // ── Crosshair hover + drawing preview ────────────────────────
   useEffect(() => {
@@ -740,9 +727,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
           const visibleBars = 80;
           const from = Math.max(0, total - visibleBars);
           ts.setVisibleLogicalRange({ from, to: total + 2 });
-          setTimeout(() => {
-            chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
-          }, 80);
         }
       } catch (err) {
         console.warn("chart seed failed", err);
