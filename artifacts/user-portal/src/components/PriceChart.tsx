@@ -256,7 +256,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         timeVisible:    true,
         secondsVisible: false,
         rightOffset:    8,
-        barSpacing:     8,
+        barSpacing:     10,
       },
       handleScale: {
         mouseWheel:  true,
@@ -733,7 +733,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
         if (stochKRef.current)     applyStoch(unique);
 
         lastTimeRef.current = unique.length > 0 ? unique[unique.length - 1].time : 0;
+        // fitContent twice: immediately + after a tick so the chart has rendered data
         chartRef.current?.timeScale().fitContent();
+        setTimeout(() => {
+          chartRef.current?.timeScale().fitContent();
+          chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
+        }, 80);
       } catch (err) {
         console.warn("chart seed failed", err);
       } finally {
@@ -1225,8 +1230,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
           <div className="flex-1 min-h-[280px] relative overflow-hidden">
             <div ref={containerRef} className="absolute inset-0" />
 
-            {/* Floating controls — bottom-right of chart */}
-            <div className="absolute bottom-8 right-3 z-10 flex flex-col gap-1">
+            {/* Floating controls — bottom-center of chart */}
+            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex flex-row gap-2">
               {/* Refresh data */}
               <button
                 onClick={handleRefreshData}
