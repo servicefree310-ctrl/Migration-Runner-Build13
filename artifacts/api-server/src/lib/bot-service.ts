@@ -2,7 +2,7 @@ import { db, marketBotsTable, ordersTable, pairsTable, coinsTable, usersTable } 
 import { asc, and, eq, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
-import { rZadd, rZrem, rSet, rDel, rPublish } from "./redis";
+import { rZadd, rZrem, rSet, rDel, rPublish, getRedis } from "./redis";
 import { tryMatch } from "./matching-engine";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -38,6 +38,32 @@ async function bookRemove(
     },
   };
   await rPublish(`orders.${symbol}`, payload);
+}
+
+// Scan the Redis orderbook between fromPrice and toPrice and return the total
+// remaining quantity at those levels. Used to size chase market orders so they
+// sweep exactly up to the current reference price — no more, no less.
+async function calcSweepQty(symbol: string, takerSide: "buy" | "sell", fromPrice: number, toPrice: number): Promise<number> {
+  const r = getRedis();
+  if (!r) return 0;
+  const bookSide = takerSide === "buy" ? "sell" : "buy";
+  const lo = Math.min(fromPrice, toPrice);
+  const hi = Math.max(fromPrice, toPrice);
+  // Sell orders: score = +price (ascending). Buy orders: score = -price.
+  const scoreMin = bookSide === "sell" ? lo : -hi;
+  const scoreMax = bookSide === "sell" ? hi : -lo;
+  const ids = await r.zrangebyscore(`orderbook:${symbol}:${bookSide}`, scoreMin, scoreMax);
+  if (ids.length === 0) return 0;
+  let total = 0;
+  for (const id of ids) {
+    const raw = await r.get(`orderbook:${symbol}:order:${id}`);
+    if (!raw) continue;
+    try {
+      const o = JSON.parse(raw);
+      total += Math.max(0, Number(o.qty) - Number(o.filledQty ?? 0));
+    } catch { /* skip malformed */ }
+  }
+  return total;
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -361,14 +387,17 @@ async function runBotForPair(bot: any, uid: number) {
       }
     }
 
-    // (b) Momentum chase — qty scales with momentum strength
+    // (b) Momentum chase — sweep all book levels between lastMid and mid
     if (!marketSide && cooledDown && lastMid > 0 && bot.priceMoveTriggerBps > 0) {
       const moveBps = Math.abs(mid - lastMid) / lastMid * 10_000;
       if (moveBps >= bot.priceMoveTriggerBps) {
         marketSide = mid > lastMid ? "buy" : "sell";
-        // Scale market order size with momentum: stronger move → bigger order
+        // Calculate exact qty to clear all levels between lastMid and mid.
+        // Falls back to momentum-scaled estimate if book is empty / Redis unavailable.
+        const sweepQty = await calcSweepQty(pair.symbol, marketSide, lastMid, mid);
         const momentumStrength = Math.min(moveBps / bot.priceMoveTriggerBps, 4.0);
-        marketQty = baseSize * Number(bot.marketTakerSizeMult) * momentumStrength;
+        const fallbackQty = baseSize * Number(bot.marketTakerSizeMult) * momentumStrength;
+        marketQty = sweepQty > 0 ? sweepQty : fallbackQty;
         marketReason = `chase ${moveBps.toFixed(1)}bps move @${momentumStrength.toFixed(2)}× (${lastMid.toFixed(4)} → ${mid.toFixed(4)})`;
       }
     }
@@ -405,8 +434,9 @@ async function runBotForPair(bot: any, uid: number) {
       // Heartbeat only needs to print 1 trade (top-of-book touch).
       // Chase/burst/bigOrder can sweep multiple levels as intended.
       const result = await tryMatch(mktOrder.id, { maxFills: marketReason === "heartbeat" ? 1 : 200 });
-      // If no opposing orders exist in the book yet, cancel the dangling open order
-      if (result.trades === 0) {
+      // Cancel any unfilled or partially-filled remainder — bot market orders
+      // should never rest in the book; they sweep and exit.
+      if (result.status !== "filled") {
         await db.update(ordersTable)
           .set({ status: "cancelled", updatedAt: new Date() })
           .where(eq(ordersTable.id, mktOrder.id));
