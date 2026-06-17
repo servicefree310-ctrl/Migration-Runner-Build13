@@ -1,4 +1,6 @@
-import { pgTable, serial, text, numeric, integer, boolean, timestamp, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, serial, text, numeric, integer, boolean, timestamp, pgEnum, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 import { usersTable } from "./users";
 import { coinsTable } from "./coins";
 
@@ -22,6 +24,7 @@ export const aiSubStatusEnum = pgEnum("ai_sub_status", ["active", "completed", "
 
 export const aiTradingSubscriptionsTable = pgTable("ai_trading_subscriptions", {
   id: serial("id").primaryKey(),
+  uid: varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId: integer("user_id").notNull().references(() => usersTable.id),
   planId: integer("plan_id").notNull().references(() => aiTradingPlansTable.id),
   investedAmount: numeric("invested_amount", { precision: 20, scale: 8 }).notNull(),
@@ -37,6 +40,7 @@ export const aiTradingSubscriptionsTable = pgTable("ai_trading_subscriptions", {
 
 export const aiTradingEarningsTable = pgTable("ai_trading_earnings", {
   id:             serial("id").primaryKey(),
+  uid:            varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId:         integer("user_id").notNull().references(() => usersTable.id),
   subscriptionId: integer("subscription_id").notNull().references(() => aiTradingSubscriptionsTable.id),
   planName:       text("plan_name").notNull(),

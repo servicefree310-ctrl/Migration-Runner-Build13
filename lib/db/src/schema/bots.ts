@@ -1,8 +1,11 @@
-import { pgTable, serial, integer, text, timestamp, numeric, boolean, jsonb, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, numeric, boolean, jsonb, index, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 
 // User-created trading bots (Grid, DCA, Smart Rebalance)
 export const tradingBotsTable = pgTable("trading_bots", {
   id: serial("id").primaryKey(),
+  uid: varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId: integer("user_id").notNull(),
   name: text("name").notNull(),
   botType: text("bot_type").notNull(),

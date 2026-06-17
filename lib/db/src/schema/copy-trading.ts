@@ -1,4 +1,6 @@
-import { pgTable, serial, integer, text, timestamp, numeric, boolean, jsonb, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, numeric, boolean, jsonb, index, uniqueIndex, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 
 // Trader profiles — users who opt to be copyable
 export const traderProfilesTable = pgTable("trader_profiles", {
@@ -31,6 +33,7 @@ export type TraderProfile = typeof traderProfilesTable.$inferSelect;
 // Copy relations — follower → trader, with allocation
 export const copyRelationsTable = pgTable("copy_relations", {
   id: serial("id").primaryKey(),
+  uid: varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   followerId: integer("follower_id").notNull(),
   traderId: integer("trader_id").notNull(),
   status: text("status").notNull().default("active"),

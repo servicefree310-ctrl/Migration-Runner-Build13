@@ -1,4 +1,6 @@
-import { pgTable, serial, integer, text, timestamp, boolean, pgEnum } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, timestamp, boolean, pgEnum, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 import { usersTable } from "./users";
 
 export const ticketStatusEnum   = pgEnum("ticket_status",   ["open", "in_progress", "resolved", "closed"]);
@@ -8,6 +10,7 @@ export const msgSenderTypeEnum  = pgEnum("msg_sender_type", ["user", "admin", "b
 
 export const supportTicketsTable = pgTable("support_tickets", {
   id:            serial("id").primaryKey(),
+  uid:           varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId:        integer("user_id").notNull().references(() => usersTable.id, { onDelete: "cascade" }),
   subject:       text("subject").notNull(),
   status:        ticketStatusEnum("status").notNull().default("open"),

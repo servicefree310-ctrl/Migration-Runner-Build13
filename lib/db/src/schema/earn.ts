@@ -1,4 +1,6 @@
-import { pgTable, text, serial, timestamp, integer, numeric, boolean, index } from "drizzle-orm/pg-core";
+import { pgTable, text, serial, timestamp, integer, numeric, boolean, index, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 
 export const earnProductsTable = pgTable("earn_products", {
   id: serial("id").primaryKey(),
@@ -30,6 +32,7 @@ export type EarnProduct = typeof earnProductsTable.$inferSelect;
 
 export const earnPositionsTable = pgTable("earn_positions", {
   id: serial("id").primaryKey(),
+  uid: varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId: integer("user_id").notNull(),
   productId: integer("product_id").notNull(),
   amount: numeric("amount", { precision: 28, scale: 8 }).notNull(),

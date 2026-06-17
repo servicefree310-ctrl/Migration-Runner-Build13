@@ -1,4 +1,6 @@
-import { pgTable, serial, integer, text, numeric, timestamp, pgEnum, index } from "drizzle-orm/pg-core";
+import { pgTable, serial, integer, text, numeric, timestamp, pgEnum, index, varchar } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
+import { ulid } from "ulid";
 import { usersTable } from "./users";
 import { coinsTable } from "./coins";
 
@@ -33,6 +35,7 @@ export const ledgerTypeEnum = pgEnum("ledger_type", [
 
 export const walletLedgerTable = pgTable("wallet_ledger", {
   id:            serial("id").primaryKey(),
+  uid:           varchar("uid", { length: 32 }).notNull().unique().$defaultFn(() => ulid()).default(sql`replace(gen_random_uuid()::text, '-', '')`),
   userId:        integer("user_id").notNull().references(() => usersTable.id),
   coinId:        integer("coin_id").notNull().references(() => coinsTable.id),
   walletType:    text("wallet_type").notNull().default("spot"),
