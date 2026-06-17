@@ -249,6 +249,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       rightPriceScale: {
         borderColor:  "rgba(148,163,184,0.12)",
         scaleMargins: { top: 0.05, bottom: 0.25 },
+        autoScale:    true,   // Y-axis auto-fits to visible candles always
       },
       timeScale: {
         borderColor:    "rgba(148,163,184,0.12)",
@@ -256,6 +257,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
         secondsVisible: false,
         rightOffset:    8,
         barSpacing:     8,
+      },
+      handleScale: {
+        mouseWheel:  true,
+        pinch:       true,
+        // allow price-axis drag but snap back to autoScale on range change
+        axisPressedMouseMove: { time: true, price: true },
       },
       crosshair: {
         mode:     1,
@@ -287,6 +294,21 @@ export function PriceChart({ symbol }: { symbol: string }) {
       priceLineRef.current   = null;
     };
   }, []);
+
+  // ── Auto-scale price axis whenever visible time range changes ─
+  // Re-applying autoScale:true after every scroll/zoom ensures the Y-axis
+  // always snaps to the range of currently visible candles.
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const handler = () => {
+      try {
+        chart.priceScale("right").applyOptions({ autoScale: true });
+      } catch { /* */ }
+    };
+    chart.timeScale().subscribeVisibleTimeRangeChange(handler);
+    return () => { try { chart.timeScale().unsubscribeVisibleTimeRangeChange(handler); } catch { /* */ } };
+  }, [/* run once after chart mounts */]);
 
   // ── Crosshair hover + drawing preview ────────────────────────
   useEffect(() => {
