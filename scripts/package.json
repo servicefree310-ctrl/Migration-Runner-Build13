@@ -5,7 +5,19 @@
   "type": "module",
   "scripts": {
     "hello": "tsx ./src/hello.ts",
+    "seed:coins": "echo 'Run: pnpm --filter @workspace/api-server run seed'",
+    "seed:admin": "tsx ./src/seed-admin.ts",
+    "seed:bots": "tsx ./src/seed-bots.ts",
+    "seed:ai-plans": "tsx ./src/seed-ai-plans.ts",
+    "seed:earn": "tsx ./src/seed-earn-plans.ts",
+    "seed:kyc": "tsx ./src/seed-kyc-settings.ts",
+    "seed:all": "tsx ./src/seed-admin.ts && tsx ./src/seed-bots.ts && tsx ./src/seed-ai-plans.ts && tsx ./src/seed-earn-plans.ts && tsx ./src/seed-kyc-settings.ts",
+    "check:users": "tsx ./src/check-users.ts",
     "typecheck": "tsc -p tsconfig.json --noEmit"
+  },
+  "dependencies": {
+    "@workspace/db": "workspace:*",
+    "drizzle-orm": "catalog:"
   },
   "devDependencies": {
     "@types/node": "catalog:",
