@@ -1194,6 +1194,15 @@ export function PriceChart({ symbol }: { symbol: string }) {
           <div className="flex-1 min-h-[280px] relative overflow-hidden">
             <div ref={containerRef} className="absolute inset-0" />
 
+            {/* Floating reset / fit-all button — bottom-right of chart */}
+            <button
+              onClick={handleReset}
+              title="Fit chart to full history"
+              className="absolute bottom-8 right-3 z-10 flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
+            >
+              <RotateCcw className="h-3.5 w-3.5" />
+            </button>
+
             {/* SVG overlay for trend lines */}
             <svg
               ref={overlayRef}
