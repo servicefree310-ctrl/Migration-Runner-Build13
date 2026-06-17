@@ -27,6 +27,12 @@ import {
   Camera,
   Check,
   TrendingUp,
+  MousePointer2,
+  Minus,
+  Bell,
+  Eraser,
+  TrendingUp as TrendLine,
+  Trash2,
 } from "lucide-react";
 import { get } from "@/lib/api";
 import { useOhlcv, type Candle } from "@/lib/marketSocket";
@@ -89,6 +95,18 @@ const STOCH_PANE = 3;
 
 // ── Colours ───────────────────────────────────────────────────────
 const BB_COLORS = { upper: "#a78bfa", middle: "#a78bfa", lower: "#a78bfa" };
+
+// ── Drawing tools ─────────────────────────────────────────────────
+type DrawTool = "cursor" | "hline" | "trendline" | "alert" | "eraser";
+const DRAW_TOOLS: { id: DrawTool; icon: typeof MousePointer2; label: string }[] = [
+  { id: "cursor",    icon: MousePointer2, label: "Select / Pan" },
+  { id: "hline",     icon: Minus,         label: "Horizontal Line" },
+  { id: "trendline", icon: TrendLine,     label: "Trend Line" },
+  { id: "alert",     icon: Bell,          label: "Price Alert" },
+  { id: "eraser",    icon: Eraser,        label: "Remove Lines" },
+];
+interface HLineEntry { id: string; price: number; label: string; color: string; }
+interface TLEntry    { id: string; time1: number; price1: number; time2: number; price2: number; color: string; }
 
 // ── Persistence keys ─────────────────────────────────────────────
 const INDICATOR_KEY = "zebvix:chart:indicators";
@@ -173,6 +191,20 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const lastTimeRef     = useRef<number>(0);
   const candlesRef      = useRef<Candle[]>([]);
 
+  // ── Drawing state ─────────────────────────────────────────────
+  const [drawTool, setDrawTool]   = useState<DrawTool>("cursor");
+  const [hlines, setHlines]       = useState<HLineEntry[]>([]);
+  const [trendLines, setTrendLines] = useState<TLEntry[]>([]);
+  const hlinePriceRefs   = useRef<Map<string, IPriceLine>>(new Map());
+  const trendLinesRef    = useRef<TLEntry[]>([]);
+  const drawingStateRef  = useRef<{ step: number; time1?: number; price1?: number } | null>(null);
+  const overlayRef       = useRef<SVGSVGElement>(null);
+  const previewLineRef2  = useRef<SVGLineElement | null>(null);
+  const drawToolRef      = useRef<DrawTool>("cursor");
+  // Keep refs in sync with state so effects can read latest without re-subscribing
+  useEffect(() => { trendLinesRef.current = trendLines; }, [trendLines]);
+  useEffect(() => { drawToolRef.current = drawTool; }, [drawTool]);
+
   // ── State ──────────────────────────────────────────────────────
   const [interval, setInterval] = useState<Interval>("1h");
   const [kind, setKind] = useState<ChartKind>(() => {
@@ -253,20 +285,124 @@ export function PriceChart({ symbol }: { symbol: string }) {
     };
   }, []);
 
-  // ── Crosshair hover ───────────────────────────────────────────
+  // ── Crosshair hover + drawing preview ────────────────────────
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart) return;
     const handler = (param: MouseEventParams) => {
-      if (!param.time || !param.point) { setHover(null); return; }
+      if (!param.time || !param.point) {
+        setHover(null);
+        if (previewLineRef2.current) previewLineRef2.current.style.display = "none";
+        return;
+      }
       const t = Number(param.time);
       const c = candlesRef.current.find((x) => x.time === t);
-      if (!c) { setHover(null); return; }
-      const pct = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
-      setHover({ candle: c, pct });
+      if (c) {
+        const pct = c.open > 0 ? ((c.close - c.open) / c.open) * 100 : 0;
+        setHover({ candle: c, pct });
+      }
+      // Preview second point of trend line while hovering
+      if (drawToolRef.current === "trendline" && drawingStateRef.current?.step === 1) {
+        const ds = drawingStateRef.current;
+        const series = mainSeriesRef.current;
+        if (ds.time1 != null && ds.price1 != null && series && param.point) {
+          const x1 = chart.timeScale().timeToCoordinate(ds.time1 as Time) ?? 0;
+          const y1 = series.priceToCoordinate(ds.price1) ?? 0;
+          const pl = previewLineRef2.current;
+          if (pl) {
+            pl.setAttribute("x1", String(x1));
+            pl.setAttribute("y1", String(y1));
+            pl.setAttribute("x2", String(param.point.x));
+            pl.setAttribute("y2", String(param.point.y));
+            pl.style.display = "block";
+          }
+        }
+      } else if (previewLineRef2.current) {
+        previewLineRef2.current.style.display = "none";
+      }
     };
     chart.subscribeCrosshairMove(handler);
     return () => { try { chart.unsubscribeCrosshairMove(handler); } catch { /* */ } };
+  }, []);
+
+  // ── Drawing: click handler ────────────────────────────────────
+  useEffect(() => {
+    const chart = chartRef.current;
+    if (!chart) return;
+    const handler = (param: MouseEventParams) => {
+      const tool  = drawToolRef.current;
+      if (tool === "cursor") return;
+      if (!param.point || !mainSeriesRef.current) return;
+      const price = mainSeriesRef.current.coordinateToPrice(param.point.y);
+      const time  = chart.timeScale().coordinateToTime(param.point.x);
+      if (price == null) return;
+
+      if (tool === "hline") {
+        const id = `h_${Date.now()}`;
+        const pl = mainSeriesRef.current.createPriceLine({ price, color: "#60a5fa", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "" });
+        hlinePriceRefs.current.set(id, pl);
+        setHlines((prev) => [...prev, { id, price, label: "", color: "#60a5fa" }]);
+        setDrawTool("cursor");
+      } else if (tool === "alert") {
+        const id = `a_${Date.now()}`;
+        const pl = mainSeriesRef.current.createPriceLine({ price, color: "#f59e0b", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "⚑" });
+        hlinePriceRefs.current.set(id, pl);
+        setHlines((prev) => [...prev, { id, price, label: "⚑ Alert", color: "#f59e0b" }]);
+        setDrawTool("cursor");
+        toast.success(`Alert set at ${price.toFixed(4)}`);
+      } else if (tool === "trendline") {
+        if (!drawingStateRef.current || drawingStateRef.current.step !== 1) {
+          drawingStateRef.current = { step: 1, time1: Number(time), price1: price };
+        } else {
+          const { time1, price1 } = drawingStateRef.current;
+          if (time1 != null && price1 != null && time != null) {
+            const id = `tl_${Date.now()}`;
+            setTrendLines((prev) => [...prev, { id, time1, price1, time2: Number(time), price2: price, color: "#a78bfa" }]);
+          }
+          drawingStateRef.current = null;
+          if (previewLineRef2.current) previewLineRef2.current.style.display = "none";
+          setDrawTool("cursor");
+        }
+      } else if (tool === "eraser") {
+        // Remove closest H-line to clicked price
+        setHlines((prev) => {
+          if (prev.length === 0) return prev;
+          let closest = prev[0]; let minD = Math.abs(closest.price - price);
+          for (const h of prev) { const d = Math.abs(h.price - price); if (d < minD) { minD = d; closest = h; } }
+          const pl = hlinePriceRefs.current.get(closest.id);
+          if (pl && mainSeriesRef.current) { try { mainSeriesRef.current.removePriceLine(pl); } catch { /* */ } }
+          hlinePriceRefs.current.delete(closest.id);
+          return prev.filter((h) => h.id !== closest.id);
+        });
+      }
+    };
+    chart.subscribeClick(handler);
+    return () => { try { chart.unsubscribeClick(handler); } catch { /* */ } };
+  }, []);
+
+  // ── RAF loop: sync SVG trend lines with chart coordinates ────
+  useEffect(() => {
+    let raf: number;
+    const tick = () => {
+      const chart  = chartRef.current;
+      const series = mainSeriesRef.current;
+      const svg    = overlayRef.current;
+      if (chart && series && svg) {
+        for (const tl of trendLinesRef.current) {
+          const el = svg.querySelector<SVGLineElement>(`[data-tlid="${tl.id}"]`);
+          if (!el) continue;
+          const x1 = chart.timeScale().timeToCoordinate(tl.time1 as Time) ?? -9999;
+          const y1 = series.priceToCoordinate(tl.price1) ?? -9999;
+          const x2 = chart.timeScale().timeToCoordinate(tl.time2 as Time) ?? -9999;
+          const y2 = series.priceToCoordinate(tl.price2) ?? -9999;
+          el.setAttribute("x1", String(x1)); el.setAttribute("y1", String(y1));
+          el.setAttribute("x2", String(x2)); el.setAttribute("y2", String(y2));
+        }
+      }
+      raf = requestAnimationFrame(tick);
+    };
+    raf = requestAnimationFrame(tick);
+    return () => cancelAnimationFrame(raf);
   }, []);
 
   // ── Recreate main series on kind change ──────────────────────
@@ -714,6 +850,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
     } catch { toast.error("Could not save chart"); }
   };
 
+  // ── Drawing helpers ───────────────────────────────────────────
+  function removeHLine(id: string) {
+    const pl = hlinePriceRefs.current.get(id);
+    if (pl && mainSeriesRef.current) { try { mainSeriesRef.current.removePriceLine(pl); } catch { /* */ } }
+    hlinePriceRefs.current.delete(id);
+    setHlines((prev) => prev.filter((h) => h.id !== id));
+  }
+  function removeAllDrawings() {
+    for (const [, pl] of hlinePriceRefs.current) {
+      if (mainSeriesRef.current) { try { mainSeriesRef.current.removePriceLine(pl); } catch { /* */ } }
+    }
+    hlinePriceRefs.current.clear();
+    setHlines([]);
+    setTrendLines([]);
+    drawingStateRef.current = null;
+    if (previewLineRef2.current) previewLineRef2.current.style.display = "none";
+    setDrawTool("cursor");
+  }
+
   // ── Derived display values ────────────────────────────────────
   const display     = hover?.candle || candlesRef.current[candlesRef.current.length - 1];
   const displayPct  = hover?.pct ?? (display && display.open > 0 ? ((display.close - display.open) / display.open) * 100 : 0);
@@ -725,20 +880,23 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
   // ── Render ────────────────────────────────────────────────────
   return (
-    <div ref={wrapperRef} className="flex flex-col h-full w-full bg-background relative">
-      {/* ── Top toolbar ─────────────────────────────────────── */}
-      <div className="flex items-center gap-1 px-2 sm:px-3 py-2 border-b border-border bg-card/40 overflow-x-auto shrink-0">
+    <div
+      ref={wrapperRef}
+      className="flex flex-col h-full w-full bg-background relative"
+      style={{ cursor: drawTool !== "cursor" ? "crosshair" : undefined }}
+    >
+      {/* ══ TOP TOOLBAR ═══════════════════════════════════════════ */}
+      <div className="flex items-center gap-px px-1.5 sm:px-2 py-1.5 border-b border-border/70 bg-card/50 backdrop-blur-sm overflow-x-auto shrink-0">
 
         {/* Quick intervals */}
-        <div className="flex items-center gap-0.5 mr-0.5">
+        <div className="flex items-center gap-px">
           {QUICK_INTERVALS.map((iv) => (
-            <button
-              key={iv}
-              onClick={() => setInterval(iv)}
-              className={`px-2 py-1 text-[11px] rounded font-mono transition-colors ${
-                interval === iv ? "bg-primary text-primary-foreground font-bold" : "text-muted-foreground hover:bg-muted/40"
-              }`}
-            >
+            <button key={iv} onClick={() => setInterval(iv)}
+              className={`px-2 py-1 text-[11px] rounded font-mono leading-none transition-all ${
+                interval === iv
+                  ? "bg-primary/20 text-primary font-bold ring-1 ring-primary/30"
+                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+              }`}>
               {iv}
             </button>
           ))}
@@ -747,21 +905,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
         {/* More intervals */}
         <Popover>
           <PopoverTrigger asChild>
-            <button className={`px-2 py-1 text-[11px] rounded font-mono transition-colors inline-flex items-center gap-0.5 ${
-              !QUICK_INTERVALS.includes(interval as any) ? "bg-primary text-primary-foreground font-bold" : "text-muted-foreground hover:bg-muted/40"
+            <button className={`px-2 py-1 text-[11px] rounded font-mono leading-none inline-flex items-center gap-0.5 transition-all ${
+              !QUICK_INTERVALS.includes(interval as any)
+                ? "bg-primary/20 text-primary font-bold ring-1 ring-primary/30"
+                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
             }`}>
-              {!QUICK_INTERVALS.includes(interval as any) ? interval : "More"}<span className="text-[8px]">▼</span>
+              {!QUICK_INTERVALS.includes(interval as any) ? interval : "More"}<span className="text-[8px] opacity-60">▼</span>
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-44 p-2 space-y-2">
             {INTERVAL_GROUPS.map((g) => (
               <div key={g.label}>
-                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-medium px-1 mb-1">{g.label}</div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1">{g.label}</div>
                 <div className="grid grid-cols-3 gap-1">
                   {g.items.map((iv) => (
-                    <button key={iv} onClick={() => setInterval(iv)} className={`px-2 py-1 text-[11px] rounded font-mono transition-colors ${
-                      interval === iv ? "bg-primary text-primary-foreground font-bold" : "bg-muted/30 hover:bg-muted/60 text-foreground"
-                    }`}>{iv}</button>
+                    <button key={iv} onClick={() => setInterval(iv)}
+                      className={`px-2 py-1 text-[11px] rounded font-mono transition-all ${
+                        interval === iv ? "bg-primary/20 text-primary font-bold" : "bg-muted/30 hover:bg-muted/60 text-foreground"
+                      }`}>{iv}
+                    </button>
                   ))}
                 </div>
               </div>
@@ -769,29 +931,24 @@ export function PriceChart({ symbol }: { symbol: string }) {
           </PopoverContent>
         </Popover>
 
-        <div className="h-5 w-px bg-border mx-0.5 shrink-0" />
+        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
 
         {/* Chart types */}
-        <div className="flex items-center gap-0.5">
+        <div className="flex items-center gap-px">
           {CHART_KINDS.map((c) => {
-            const Icon   = c.icon;
-            const active = kind === c.id;
+            const Icon = c.icon; const active = kind === c.id;
             return (
-              <button
-                key={c.id}
-                onClick={() => setKind(c.id)}
-                title={c.label}
-                className={`p-1.5 rounded transition-colors text-[10px] font-bold ${
-                  active ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                }`}
-              >
+              <button key={c.id} onClick={() => setKind(c.id)} title={c.label}
+                className={`p-1.5 rounded transition-all text-[10px] font-bold ${
+                  active ? "bg-primary/15 text-primary ring-1 ring-primary/25" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                }`}>
                 {Icon ? <Icon className="h-3.5 w-3.5" /> : <span className="font-mono">{c.text}</span>}
               </button>
             );
           })}
         </div>
 
-        <div className="h-5 w-px bg-border mx-0.5 shrink-0" />
+        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
 
         {/* Quick indicator pills */}
         <div className="flex items-center gap-0.5">
@@ -803,13 +960,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
           ]).map(({ key, label, color }) => {
             const on = indicators[key];
             return (
-              <button
-                key={key}
+              <button key={key}
                 onClick={() => setIndicators((p) => ({ ...p, [key]: !p[key] }))}
-                className={`px-1.5 py-0.5 text-[10px] rounded font-mono font-bold border transition-all ${
-                  on ? "border-transparent text-black scale-[1.02]" : "border-border text-muted-foreground hover:border-muted-foreground/50"
+                className={`px-1.5 py-[3px] text-[10px] rounded font-mono font-bold border transition-all ${
+                  on ? "border-transparent text-black" : "border-border/60 text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground"
                 }`}
-                style={on ? { backgroundColor: color } : {}}
+                style={on ? { backgroundColor: color, boxShadow: `0 0 6px ${color}60` } : {}}
               >
                 {label}
               </button>
@@ -817,26 +973,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
           })}
         </div>
 
-        <div className="h-5 w-px bg-border mx-0.5 shrink-0" />
+        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
 
-        {/* Indicators panel — MA/EMA/BB/VWAP */}
+        {/* Indicators popover */}
         <Popover>
           <PopoverTrigger asChild>
-            <button className="px-2 py-1 text-[11px] rounded inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors">
+            <button className="px-2 py-1 text-[11px] rounded inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
               <Settings2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Indicators</span>
               {activeIndicatorCount > 0 && (
-                <span className="text-[9px] px-1 rounded bg-primary/15 text-primary font-bold min-w-[1.1rem] text-center">
+                <span className="text-[9px] px-1 rounded bg-primary/15 text-primary font-bold min-w-[1.1rem] text-center ring-1 ring-primary/20">
                   {activeIndicatorCount}
                 </span>
               )}
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-64 p-2.5 space-y-3">
-            {/* SMA */}
             <div>
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1.5 flex items-center gap-1">
-                <TrendingUp className="h-3 w-3" /> Moving Averages (SMA)
+                <TrendingUp className="h-3 w-3" /> SMA
               </div>
               <div className="grid grid-cols-3 gap-1">
                 {SMA_DEFS.map((def) => {
@@ -853,11 +1008,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
                 })}
               </div>
             </div>
-            {/* EMA */}
             <div>
-              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1.5">
-                EMA
-              </div>
+              <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1.5">EMA</div>
               <div className="grid grid-cols-4 gap-1">
                 {EMA_DEFS.map((def) => {
                   const on = indicators[def.id];
@@ -872,24 +1024,22 @@ export function PriceChart({ symbol }: { symbol: string }) {
                 })}
               </div>
             </div>
-            <div className="h-px bg-border" />
-            {/* Bands */}
+            <div className="h-px bg-border/60" />
             <div>
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1.5">Bands</div>
               <button onClick={() => setIndicators((p) => ({ ...p, bb: !p.bb }))}
-                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-muted/50 text-sm transition-colors">
+                className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-muted/50 text-xs transition-colors">
                 <span className="h-0.5 w-5 rounded" style={{ backgroundColor: BB_COLORS.upper }} />
-                <span className="flex-1 text-left text-xs">Bollinger 20/2</span>
+                <span className="flex-1 text-left">Bollinger 20/2</span>
                 {indicators.bb && <Check className="h-3.5 w-3.5 text-primary" />}
               </button>
             </div>
-            <div className="h-px bg-border" />
-            {/* Volume section */}
+            <div className="h-px bg-border/60" />
             <div>
               <div className="text-[10px] uppercase tracking-wider text-muted-foreground font-semibold px-1 mb-1.5">Volume</div>
               {([
-                { key: "volume" as const, label: "Volume Bars",  color: "#22c55e" },
-                { key: "vwap"   as const, label: "VWAP",         color: "#e879f9" },
+                { key: "volume" as const, label: "Volume Bars", color: "#22c55e" },
+                { key: "vwap"   as const, label: "VWAP",        color: "#e879f9" },
               ]).map(({ key, label, color }) => (
                 <button key={key} onClick={() => setIndicators((p) => ({ ...p, [key]: !p[key] }))}
                   className="w-full flex items-center gap-2 px-2 py-1.5 rounded hover:bg-muted/50 text-xs transition-colors">
@@ -902,138 +1052,194 @@ export function PriceChart({ symbol }: { symbol: string }) {
           </PopoverContent>
         </Popover>
 
-        {/* Right-side utility buttons */}
-        <div className="ml-auto flex items-center gap-0.5 shrink-0">
-          <button onClick={handleReset} title="Reset zoom" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors">
+        {/* Right-side utilities */}
+        <div className="ml-auto flex items-center gap-px shrink-0">
+          <button onClick={handleReset} title="Fit chart" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
-          <button onClick={handleScreenshot} title="Save chart" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors">
+          <button onClick={handleScreenshot} title="Save chart" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
             <Camera className="h-3.5 w-3.5" />
           </button>
-          <button onClick={handleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"} className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/40 transition-colors">
+          <button onClick={handleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
+            className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
         </div>
       </div>
 
-      {/* ── OHLC info bar (overlay on chart) ──────────────────── */}
-      {display && (
-        <div className="absolute left-2 right-2 sm:left-3 sm:right-auto top-12 z-10 bg-card/85 backdrop-blur border border-border rounded-md px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] font-mono pointer-events-none shadow-lg">
-          {/* Mobile: compact single line */}
-          <div className="flex items-center gap-x-2 sm:hidden">
-            <span className="font-bold text-foreground">{base}/{quote}</span>
-            {kind === "heikinashi" && <span className="text-[9px] text-amber-400 font-bold">HA</span>}
-            <span className="text-muted-foreground">O <span className="text-foreground">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
-            <span className="text-muted-foreground">H <span className="text-success">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
-            <span className="text-muted-foreground">L <span className="text-destructive">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
-            <span className="text-muted-foreground">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
-            <span className={`font-bold ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
-          </div>
-          {/* Desktop: full OHLCV */}
-          <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-0.5">
-            <span className="font-bold text-foreground">{base}/{quote}</span>
-            {kind === "heikinashi" && <span className="text-[9px] bg-amber-500/20 text-amber-400 border border-amber-500/30 rounded px-1 py-0.5 font-bold">HA</span>}
-            <span className="text-muted-foreground">O <span className="text-foreground">{fmtPrice(display.open, quote)}</span></span>
-            <span className="text-muted-foreground">H <span className="text-success">{fmtPrice(display.high, quote)}</span></span>
-            <span className="text-muted-foreground">L <span className="text-destructive">{fmtPrice(display.low, quote)}</span></span>
-            <span className="text-muted-foreground">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote)}</span></span>
-            <span className={`font-bold ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
-            {display.volume > 0 && (
-              <span className="text-muted-foreground">V <span className="text-foreground">{fmtCompact(display.volume)}</span></span>
-            )}
-            {/* Active MA/EMA legend */}
-            {MA_DEFS.filter((d) => indicators[d.id]).map((d) => {
-              const allDefs = [...SMA_DEFS, ...EMA_DEFS];
-              const defInfo = allDefs.find((x) => x.id === d.id);
-              if (!defInfo) return null;
-              const isEma = EMA_DEFS.some((e) => e.id === d.id);
-              const seriesRef = isEma ? emaSeriesRef.current[d.id] : smaSeriesRef.current[d.id];
-              if (!seriesRef || candlesRef.current.length === 0) return null;
-              const pts = isEma
-                ? calcEma(candlesRef.current.map((c) => ({ time: c.time, close: c.close })), defInfo.period)
-                : sma(candlesRef.current.map((c) => ({ time: c.time, close: c.close })), defInfo.period);
-              const lastVal = isEma
-                ? (pts.length > 0 ? (pts as { value: number }[])[pts.length - 1].value : 0)
-                : (pts.length > 0 ? (pts as LineData[])[pts.length - 1].value as number : 0);
-              if (!lastVal) return null;
-              return (
-                <span key={d.id} className="hidden md:inline-flex items-center gap-1 text-muted-foreground">
-                  <span className="h-0.5 w-3 rounded" style={{ backgroundColor: defInfo.color }} />
-                  <span className="text-foreground" style={{ color: defInfo.color }}>{fmtPrice(lastVal, "")}</span>
-                </span>
+      {/* ══ MIDDLE: DRAWING SIDEBAR + CHART ═══════════════════════ */}
+      <div className="flex flex-1 min-h-0">
+
+        {/* ── Drawing tools sidebar ──────────────────────────────── */}
+        <div className="flex flex-col items-center gap-0.5 px-1 py-2 border-r border-border/60 bg-card/30 shrink-0 w-9">
+          {DRAW_TOOLS.map(({ id, icon: Icon, label }) => (
+            <button key={id} title={label}
+              onClick={() => {
+                setDrawTool((prev) => {
+                  if (prev === id) { drawingStateRef.current = null; if (previewLineRef2.current) previewLineRef2.current.style.display = "none"; return "cursor"; }
+                  drawingStateRef.current = null;
+                  if (previewLineRef2.current) previewLineRef2.current.style.display = "none";
+                  return id as DrawTool;
+                });
+              }}
+              className={`w-full p-1.5 rounded transition-all flex items-center justify-center ${
+                drawTool === id
+                  ? "bg-primary/20 text-primary ring-1 ring-primary/30"
+                  : "text-muted-foreground/60 hover:text-foreground hover:bg-muted/50"
+              }`}>
+              <Icon className="h-3.5 w-3.5" />
+            </button>
+          ))}
+
+          {/* Active drawings list */}
+          {(hlines.length > 0 || trendLines.length > 0) && (
+            <>
+              <div className="h-px w-5 bg-border/60 my-1 shrink-0" />
+              {hlines.map((h) => (
+                <button key={h.id} onClick={() => removeHLine(h.id)}
+                  title={`Remove${h.label ? " " + h.label : " line"} @ ${h.price.toFixed(2)}`}
+                  className="w-5 h-[3px] rounded shrink-0 my-0.5 hover:brightness-150 transition-all"
+                  style={{ backgroundColor: h.color + "cc" }} />
+              ))}
+              {trendLines.map((tl) => (
+                <button key={tl.id}
+                  onClick={() => setTrendLines((prev) => prev.filter((t) => t.id !== tl.id))}
+                  title="Remove trend line"
+                  className="w-5 h-[2px] rounded shrink-0 my-0.5 hover:brightness-150 transition-all"
+                  style={{ backgroundColor: tl.color + "cc", transform: "rotate(-20deg)" }} />
+              ))}
+              <button onClick={removeAllDrawings} title="Clear all drawings"
+                className="mt-1 p-1 rounded text-muted-foreground/50 hover:text-destructive hover:bg-destructive/10 transition-all">
+                <Trash2 className="h-3 w-3" />
+              </button>
+            </>
+          )}
+        </div>
+
+        {/* ── Chart area ─────────────────────────────────────────── */}
+        <div className="flex flex-1 flex-col min-w-0 relative">
+
+          {/* OHLCV info bar — sits inside chart area, top-left overlay */}
+          {display && (
+            <div className="absolute left-2 right-2 sm:left-2.5 sm:right-auto top-1.5 z-10 bg-card/80 backdrop-blur-sm border border-border/60 rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] font-mono pointer-events-none shadow-xl">
+              {/* Mobile */}
+              <div className="flex items-center gap-x-2 sm:hidden">
+                <span className="font-bold text-foreground">{base}/{quote}</span>
+                {kind === "heikinashi" && <span className="text-[9px] text-amber-400 font-bold">HA</span>}
+                <span className="text-muted-foreground">O <span className="text-foreground">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground">H <span className="text-success">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground">L <span className="text-destructive">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
+                <span className={`font-bold ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
+              </div>
+              {/* Desktop */}
+              <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-0.5">
+                <span className="font-semibold text-foreground/90 tracking-tight">{base}<span className="text-muted-foreground/60">/</span>{quote}</span>
+                {kind === "heikinashi" && <span className="text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/25 rounded px-1 py-0.5 font-bold">HA</span>}
+                <span className="text-muted-foreground/70">O <span className="text-foreground">{fmtPrice(display.open, quote)}</span></span>
+                <span className="text-muted-foreground/70">H <span className="text-success">{fmtPrice(display.high, quote)}</span></span>
+                <span className="text-muted-foreground/70">L <span className="text-destructive">{fmtPrice(display.low, quote)}</span></span>
+                <span className="text-muted-foreground/70">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote)}</span></span>
+                <span className={`font-bold tabular-nums ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
+                {display.volume > 0 && (
+                  <span className="text-muted-foreground/70">V <span className="text-foreground/80">{fmtCompact(display.volume)}</span></span>
+                )}
+                {/* Active MA/EMA legend */}
+                {MA_DEFS.filter((d) => indicators[d.id]).map((d) => {
+                  const allDefs = [...SMA_DEFS, ...EMA_DEFS];
+                  const defInfo = allDefs.find((x) => x.id === d.id);
+                  if (!defInfo) return null;
+                  const isEma = EMA_DEFS.some((e) => e.id === d.id);
+                  const seriesRef = isEma ? emaSeriesRef.current[d.id] : smaSeriesRef.current[d.id];
+                  if (!seriesRef || candlesRef.current.length === 0) return null;
+                  const pts = isEma
+                    ? calcEma(candlesRef.current.map((c) => ({ time: c.time, close: c.close })), defInfo.period)
+                    : sma(candlesRef.current.map((c) => ({ time: c.time, close: c.close })), defInfo.period);
+                  const lastVal = isEma
+                    ? (pts.length > 0 ? (pts as { value: number }[])[pts.length - 1].value : 0)
+                    : (pts.length > 0 ? (pts as LineData[])[pts.length - 1].value as number : 0);
+                  if (!lastVal) return null;
+                  return (
+                    <span key={d.id} className="hidden md:inline-flex items-center gap-1">
+                      <span className="h-0.5 w-3 rounded" style={{ backgroundColor: defInfo.color }} />
+                      <span className="tabular-nums" style={{ color: defInfo.color }}>{fmtPrice(lastVal, "")}</span>
+                    </span>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Drawing mode hint banner */}
+          {drawTool !== "cursor" && (
+            <div className="absolute bottom-2 left-1/2 -translate-x-1/2 z-20 pointer-events-none">
+              <div className="bg-primary/90 text-primary-foreground text-[10px] font-mono font-bold px-3 py-1 rounded-full shadow-lg backdrop-blur-sm">
+                {drawTool === "hline"     && "Click chart to place horizontal line"}
+                {drawTool === "trendline" && (drawingStateRef.current?.step === 1 ? "Click second point to complete trend line" : "Click first point to start trend line")}
+                {drawTool === "alert"     && "Click chart to set price alert"}
+                {drawTool === "eraser"    && "Click near a line to remove it"}
+              </div>
+            </div>
+          )}
+
+          {/* Chart canvas + SVG overlay */}
+          <div className="flex-1 min-h-[280px] relative overflow-hidden">
+            <div ref={containerRef} className="absolute inset-0" />
+
+            {/* SVG overlay for trend lines */}
+            <svg
+              ref={overlayRef}
+              className="absolute inset-0 w-full h-full pointer-events-none"
+              style={{ zIndex: 4 }}
+            >
+              {/* Preview line (second point while hovering) */}
+              <line
+                ref={(el) => { previewLineRef2.current = el; }}
+                stroke="#a78bfa" strokeWidth="1.5" strokeDasharray="5 3"
+                x1="0" y1="0" x2="0" y2="0" style={{ display: "none" }}
+              />
+              {/* Persisted trend lines */}
+              {trendLines.map((tl) => (
+                <line key={tl.id} data-tlid={tl.id}
+                  x1="0" y1="0" x2="0" y2="0"
+                  stroke={tl.color} strokeWidth="1.5"
+                />
+              ))}
+            </svg>
+
+            {/* Pane labels */}
+            {(() => {
+              const N = (indicators.rsi ? 1 : 0) + (indicators.macd ? 1 : 0) + (indicators.stoch ? 1 : 0);
+              if (N === 0) return null;
+              const mainH = N === 1 ? 66 : N === 2 ? 58 : 52;
+              const subH  = (100 - mainH) / N;
+              let idx = 0;
+              const paneTop: Record<string, number> = {};
+              if (indicators.rsi)   { paneTop.rsi   = mainH + idx * subH; idx++; }
+              if (indicators.macd)  { paneTop.macd  = mainH + idx * subH; idx++; }
+              if (indicators.stoch) { paneTop.stoch = mainH + idx * subH; }
+
+              const PL = ({ top, color, bg, label, detail }: { top: number; color: string; bg: string; label: string; detail: string }) => (
+                <div className="absolute left-2 z-10 pointer-events-none flex items-center gap-1.5" style={{ top: `calc(${top}% + 5px)` }}>
+                  <div className="h-px w-full absolute -top-0.5 left-0" style={{ background: `linear-gradient(90deg, ${color}30, transparent)` }} />
+                  <span className="text-[9px] font-mono font-bold px-1.5 py-[3px] rounded leading-none backdrop-blur-sm"
+                    style={{ backgroundColor: bg, color, border: `1px solid ${color}35` }}>
+                    {label}
+                  </span>
+                  <span className="text-[9px] font-mono text-muted-foreground/60 hidden sm:inline leading-none">{detail}</span>
+                </div>
               );
-            })}
+
+              return (
+                <>
+                  {indicators.rsi && <PL top={paneTop.rsi!} color="#fb923c" bg="rgba(251,146,60,0.10)" label="RSI 14" detail="overbought 70 · oversold 30" />}
+                  {indicators.macd && <PL top={paneTop.macd!} color="#60a5fa" bg="rgba(96,165,250,0.10)" label="MACD 12·26·9" detail="MACD · Signal · Hist" />}
+                  {indicators.stoch && <PL top={paneTop.stoch!} color="#4ade80" bg="rgba(74,222,128,0.10)" label="STOCH 14·3" detail="%K · %D · 80/20" />}
+                </>
+              );
+            })()}
           </div>
         </div>
-      )}
-
-      {/* ── Chart canvas + pane labels ────────────────────────── */}
-      <div className="flex-1 min-h-[280px] relative overflow-hidden">
-        <div ref={containerRef} className="absolute inset-0" />
-        {(() => {
-          // Compute where each sub-pane starts (% from top of chart area).
-          // Main pane occupies the top portion; sub-panes divide the rest equally.
-          const N = (indicators.rsi ? 1 : 0) + (indicators.macd ? 1 : 0) + (indicators.stoch ? 1 : 0);
-          if (N === 0) return null;
-          const mainH = N === 1 ? 66 : N === 2 ? 58 : 52;   // main-pane % height
-          const subH  = (100 - mainH) / N;                    // each sub-pane % height
-          let idx = 0;
-          const paneTop: Record<string, number> = {};
-          if (indicators.rsi)   { paneTop.rsi   = mainH + idx * subH; idx++; }
-          if (indicators.macd)  { paneTop.macd  = mainH + idx * subH; idx++; }
-          if (indicators.stoch) { paneTop.stoch = mainH + idx * subH; }
-
-          const PaneLabel = ({
-            top, color, bg, label, detail,
-          }: { top: number; color: string; bg: string; label: string; detail: string }) => (
-            <div
-              className="absolute left-2 z-10 pointer-events-none flex items-center gap-1.5"
-              style={{ top: `calc(${top}% + 5px)` }}
-            >
-              <span
-                className="text-[9px] font-mono font-bold px-1.5 py-[3px] rounded-[4px] leading-none"
-                style={{ backgroundColor: bg, color, border: `1px solid ${color}40` }}
-              >
-                {label}
-              </span>
-              <span className="text-[9px] font-mono text-muted-foreground/70 hidden sm:inline leading-none">
-                {detail}
-              </span>
-            </div>
-          );
-
-          return (
-            <>
-              {indicators.rsi && (
-                <PaneLabel
-                  top={paneTop.rsi!}
-                  color="#fb923c"
-                  bg="rgba(251,146,60,0.12)"
-                  label="RSI 14"
-                  detail="70 overbought · 30 oversold"
-                />
-              )}
-              {indicators.macd && (
-                <PaneLabel
-                  top={paneTop.macd!}
-                  color="#60a5fa"
-                  bg="rgba(96,165,250,0.12)"
-                  label="MACD 12·26·9"
-                  detail="MACD · Signal · Hist"
-                />
-              )}
-              {indicators.stoch && (
-                <PaneLabel
-                  top={paneTop.stoch!}
-                  color="#4ade80"
-                  bg="rgba(74,222,128,0.12)"
-                  label="STOCH 14·3"
-                  detail="%K · %D · 80/20"
-                />
-              )}
-            </>
-          );
-        })()}
       </div>
     </div>
   );
