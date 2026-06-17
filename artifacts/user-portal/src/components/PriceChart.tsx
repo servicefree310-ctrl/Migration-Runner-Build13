@@ -737,7 +737,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         const ts = chartRef.current?.timeScale();
         if (ts) {
           const total = unique.length;
-          const visibleBars = 150;
+          const visibleBars = 80;
           const from = Math.max(0, total - visibleBars);
           ts.setVisibleLogicalRange({ from, to: total + 2 });
           setTimeout(() => {
