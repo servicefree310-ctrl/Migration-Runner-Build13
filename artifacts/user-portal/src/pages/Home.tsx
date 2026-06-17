@@ -38,6 +38,10 @@ import {
   Plus,
   ChevronDown,
   ChevronUp,
+  UserCheck,
+  Users,
+  ReceiptText,
+  HelpCircle,
 } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { useLocation } from "wouter";
@@ -951,10 +955,22 @@ export default function Home() {
       <section className="w-full py-14 sm:py-16 bg-card/20">
         <div className="container mx-auto px-4 max-w-3xl">
           <Reveal className="text-center mb-10">
-            <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight">Frequently asked questions</h2>
+            <Badge variant="outline" className="border-primary/30 text-primary mb-3">
+              <HelpCircle className="h-3 w-3 mr-1.5" />Help Centre
+            </Badge>
+            <h2 className="text-xl sm:text-2xl lg:text-3xl font-bold tracking-tight mb-2">Frequently asked questions</h2>
+            <p className="text-muted-foreground text-sm">
+              Everything you need to know. Can't find your answer?{" "}
+              <Link href="/support" className="text-primary hover:underline underline-offset-2 font-semibold">Contact support →</Link>
+            </p>
           </Reveal>
           <Reveal>
             <FaqAccordion />
+          </Reveal>
+          <Reveal className="text-center mt-8">
+            <Button variant="outline" className="rounded-full px-6" asChild>
+              <Link href="/faq">View all FAQs <ArrowRight className="ml-2 h-3.5 w-3.5" /></Link>
+            </Button>
           </Reveal>
         </div>
       </section>
@@ -1272,38 +1288,171 @@ function AiTradingSection() {
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
-// FAQ Accordion
+// FAQ Accordion — with live fee data
 // ─────────────────────────────────────────────────────────────────────────────
-const FAQ_ITEMS = [
-  { q: "Is Zebvix regulated and legal in India?", a: "Yes. Zebvix operates under India's PMLA 2002 framework and is registered with FIU-IND. All INR transactions are TDS-compliant under Section 194S of the Income Tax Act." },
-  { q: "How do I deposit INR?", a: "You can deposit INR via UPI, IMPS, NEFT or RTGS. After adding a verified bank account, select 'Deposit INR' in your wallet, choose a gateway, and follow the instructions. Credits are typically instant for UPI." },
-  { q: "What are the trading fees?", a: "Standard spot trading fees are 0.1% maker / 0.1% taker. VIP tier users enjoy progressively lower fees — down to 0.01%. Futures taker/maker fees are also competitive. View the full fee schedule on our Fees page." },
-  { q: "How long does KYC take?", a: "Basic KYC (Level 1 — PAN verification) is typically instant. Level 2 (Aadhaar + selfie) is reviewed within 24 hours. After Level 2 you can withdraw crypto without restrictions." },
-  { q: "Is my crypto safe on Zebvix?", a: "Security is our top priority. We store 95% of assets in cold wallets (HSM-protected vaults), use 2FA and biometric protection, conduct regular security audits, and require OTP for every withdrawal." },
-  { q: "What is AI Trading on Zebvix?", a: "Zebvix AI analyses real-time market data — price momentum, volume patterns, and support/resistance levels — to generate BUY/SELL/HOLD signals with a confidence score. You can apply suggestions directly to your order form with one tap." },
-  { q: "How does P2P trading work?", a: "P2P lets you buy or sell crypto directly with other users using INR. An escrow system locks the seller's crypto until the buyer confirms payment. Disputes are handled by Zebvix support within 24 hours." },
+interface FaqVipTier {
+  level: number; name: string;
+  spotMaker: number; spotTaker: number;
+  futuresMaker: number; futuresTaker: number;
+}
+
+interface FaqItem {
+  icon: React.ReactNode;
+  iconBg: string;
+  category: string;
+  q: string;
+  a: string;
+  liveFeesNode?: boolean;
+  link?: { label: string; href: string };
+}
+
+const FAQ_ITEMS: FaqItem[] = [
+  {
+    icon: <ReceiptText className="h-4 w-4" />,
+    iconBg: "bg-amber-500/15 text-amber-600 dark:text-amber-400",
+    category: "Fees",
+    q: "What are the trading fees?",
+    a: "Spot trading uses a maker-taker model. Fees below are for Regular users (VIP 0) — pulled live from our system. Higher VIP tiers unlock lower rates based on your 30-day volume.",
+    liveFeesNode: true,
+    link: { label: "View full fee schedule →", href: "/fees" },
+  },
+  {
+    icon: <Banknote className="h-4 w-4" />,
+    iconBg: "bg-success/15 text-success",
+    category: "Deposits",
+    q: "How do I deposit INR?",
+    a: "Deposit INR via UPI, IMPS, NEFT or RTGS. After adding a verified bank account, go to Wallet → Deposit INR, choose your gateway, and follow the steps. UPI credits are typically instant.",
+    link: { label: "Go to Wallet →", href: "/wallet" },
+  },
+  {
+    icon: <UserCheck className="h-4 w-4" />,
+    iconBg: "bg-blue-500/15 text-blue-600 dark:text-blue-400",
+    category: "KYC",
+    q: "How long does KYC take?",
+    a: "Level 1 (PAN verification) is instant. Level 2 (Aadhaar + selfie) is reviewed within 24 hours. After Level 2 you can deposit, trade, and withdraw without restrictions.",
+    link: { label: "Start KYC →", href: "/kyc" },
+  },
+  {
+    icon: <Shield className="h-4 w-4" />,
+    iconBg: "bg-violet-500/15 text-violet-600 dark:text-violet-400",
+    category: "Security",
+    q: "Is my crypto safe on Zebvix?",
+    a: "Security is our top priority. 95% of assets are in cold wallets (HSM-protected vaults). Every account has 2FA, biometric login, and OTP for withdrawals. Regular third-party security audits are conducted.",
+  },
+  {
+    icon: <Brain className="h-4 w-4" />,
+    iconBg: "bg-fuchsia-500/15 text-fuchsia-600 dark:text-fuchsia-400",
+    category: "AI Trading",
+    q: "What is AI Trading on Zebvix?",
+    a: "Zebvix AI analyses real-time market data — price momentum, volume patterns, RSI divergence & support/resistance — to generate BUY/SELL/HOLD signals with a confidence score. Apply them to your order form in one tap.",
+    link: { label: "Explore AI Trading →", href: "/ai-trading" },
+  },
+  {
+    icon: <CircleCheck className="h-4 w-4" />,
+    iconBg: "bg-teal-500/15 text-teal-600 dark:text-teal-400",
+    category: "Compliance",
+    q: "Is Zebvix regulated and legal in India?",
+    a: "Yes. Zebvix operates under India's PMLA 2002 framework and is registered with FIU-IND. All INR transactions are TDS-compliant under Section 194S of the Income Tax Act.",
+  },
+  {
+    icon: <Users className="h-4 w-4" />,
+    iconBg: "bg-orange-500/15 text-orange-600 dark:text-orange-400",
+    category: "P2P",
+    q: "How does P2P trading work?",
+    a: "P2P lets you buy or sell crypto directly with other users using INR. An escrow system locks the seller's crypto until the buyer confirms payment. Disputes are handled by Zebvix support within 24 hours.",
+    link: { label: "Try P2P →", href: "/p2p" },
+  },
 ];
 
+function LiveFeeTable({ tier }: { tier: FaqVipTier }) {
+  return (
+    <div className="mt-3 rounded-xl border border-border/60 overflow-hidden text-xs">
+      <div className="grid grid-cols-4 text-center divide-x divide-border/50">
+        {[
+          { label: "Spot Maker", value: `${tier.spotMaker}%`, color: "text-success" },
+          { label: "Spot Taker", value: `${tier.spotTaker}%`, color: "text-amber-500 dark:text-amber-400" },
+          { label: "Futures Maker", value: `${tier.futuresMaker}%`, color: "text-violet-600 dark:text-violet-400" },
+          { label: "Futures Taker", value: `${tier.futuresTaker}%`, color: "text-fuchsia-600 dark:text-fuchsia-400" },
+        ].map(col => (
+          <div key={col.label} className="p-3 bg-muted/40">
+            <div className="text-[10px] font-mono text-muted-foreground uppercase tracking-wider mb-1.5">{col.label}</div>
+            <div className={`text-base font-black tabular-nums ${col.color}`}>{col.value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="px-4 py-2 bg-muted/20 border-t border-border/50 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-muted-foreground">
+        <span className="flex items-center gap-1"><span className="text-amber-500">⚠</span> +18% GST on trading fee</span>
+        <span className="flex items-center gap-1"><span className="text-blue-500">ⓘ</span> 1% TDS on INR sell proceeds</span>
+        <span className="flex items-center gap-1"><span className="text-success">↑</span> Higher VIP tier → lower rates</span>
+      </div>
+    </div>
+  );
+}
+
 function FaqAccordion() {
-  const [open, setOpen] = useState<number | null>(null);
+  const [open, setOpen] = useState<number | null>(0);
+
+  const { data: tiers } = useQuery<FaqVipTier[]>({
+    queryKey: ["fees-tiers-faq"],
+    queryFn: () => get("/api/fees/tiers"),
+    staleTime: 60_000,
+  });
+  const regularTier = tiers?.[0];
+
   return (
     <div className="space-y-2.5">
-      {FAQ_ITEMS.map((item, i) => (
-        <div key={i} className="rounded-xl border border-border/50 bg-card/60 overflow-hidden">
-          <button
-            onClick={() => setOpen(open === i ? null : i)}
-            className="w-full flex items-center justify-between gap-4 px-5 py-4 text-left hover:bg-muted/20 transition-colors"
+      {FAQ_ITEMS.map((item, i) => {
+        const isOpen = open === i;
+        return (
+          <div
+            key={i}
+            className={`rounded-2xl border overflow-hidden transition-colors duration-200 ${
+              isOpen
+                ? "border-primary/30 bg-primary/[0.03] dark:bg-primary/[0.05]"
+                : "border-border/50 bg-card/60 hover:border-border/80"
+            }`}
           >
-            <span className="font-semibold text-sm leading-snug">{item.q}</span>
-            {open === i ? <ChevronUp className="h-4 w-4 text-muted-foreground shrink-0" /> : <ChevronDown className="h-4 w-4 text-muted-foreground shrink-0" />}
-          </button>
-          {open === i && (
-            <div className="px-5 pb-4 text-sm text-muted-foreground leading-relaxed border-t border-border/30 pt-3">
-              {item.a}
+            <button
+              onClick={() => setOpen(isOpen ? null : i)}
+              className="w-full flex items-center gap-3.5 px-5 py-4 text-left"
+            >
+              <div className={`h-9 w-9 rounded-xl flex items-center justify-center shrink-0 ${item.iconBg}`}>
+                {item.icon}
+              </div>
+              <div className="flex-1 min-w-0">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-0.5">{item.category}</div>
+                <div className="font-semibold text-sm leading-snug text-foreground">{item.q}</div>
+              </div>
+              <ChevronDown
+                className={`h-4 w-4 text-muted-foreground shrink-0 transition-transform duration-300 ${isOpen ? "rotate-180" : ""}`}
+              />
+            </button>
+
+            {/* Smooth grid-rows height animation */}
+            <div className={`grid transition-[grid-template-rows] duration-300 ease-out ${isOpen ? "grid-rows-[1fr]" : "grid-rows-[0fr]"}`}>
+              <div className="overflow-hidden">
+                <div className="px-5 pb-5 pt-0 border-t border-border/30">
+                  <div className="pt-3 ml-[3.375rem]">
+                    <p className="text-sm text-muted-foreground leading-relaxed">{item.a}</p>
+                    {item.liveFeesNode && regularTier && <LiveFeeTable tier={regularTier} />}
+                    {item.liveFeesNode && !regularTier && (
+                      <div className="mt-3 h-16 rounded-xl bg-muted/40 animate-pulse" />
+                    )}
+                    {item.link && (
+                      <Link
+                        href={item.link.href}
+                        className="inline-flex items-center gap-1 mt-3 text-xs font-semibold text-primary hover:underline underline-offset-2"
+                      >
+                        {item.link.label} <ArrowRight className="h-3 w-3" />
+                      </Link>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
-          )}
-        </div>
-      ))}
+          </div>
+        );
+      })}
     </div>
   );
 }
