@@ -1,0 +1,1 @@
+- [Zebvix Platform Setup](zebvix-setup.md) — full crypto exchange; key gotchas for Go service, Anthropic client, DB seeding, and git lock workaround

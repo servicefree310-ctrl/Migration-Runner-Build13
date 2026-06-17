@@ -11,7 +11,7 @@ paths = [ "/go-service/", "/go-service/healthz", "/go-service/ws" ]
 localPort = 23004
 
 [services.development]
-run = "go run ."
+run = "sh -c 'PORT=23004 /home/runner/workspace/artifacts/go-service/dist/server'"
 
 [services.production]
 
