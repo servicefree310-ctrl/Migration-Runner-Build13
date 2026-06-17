@@ -256,7 +256,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         timeVisible:    true,
         secondsVisible: false,
         rightOffset:    8,
-        barSpacing:     10,
+        barSpacing:     8,
       },
       handleScale: {
         mouseWheel:  true,
@@ -733,12 +733,17 @@ export function PriceChart({ symbol }: { symbol: string }) {
         if (stochKRef.current)     applyStoch(unique);
 
         lastTimeRef.current = unique.length > 0 ? unique[unique.length - 1].time : 0;
-        // fitContent twice: immediately + after a tick so the chart has rendered data
-        chartRef.current?.timeScale().fitContent();
-        setTimeout(() => {
-          chartRef.current?.timeScale().fitContent();
-          chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
-        }, 80);
+        // Show last ~150 candles at a readable zoom instead of fitting all history
+        const ts = chartRef.current?.timeScale();
+        if (ts) {
+          const total = unique.length;
+          const visibleBars = 150;
+          const from = Math.max(0, total - visibleBars);
+          ts.setVisibleLogicalRange({ from, to: total + 2 });
+          setTimeout(() => {
+            chartRef.current?.priceScale("right").applyOptions({ autoScale: true });
+          }, 80);
+        }
       } catch (err) {
         console.warn("chart seed failed", err);
       } finally {
