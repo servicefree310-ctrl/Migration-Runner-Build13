@@ -393,6 +393,15 @@ async function runBotForPair(bot: any, uid: number) {
         price: indexPx, qty: String(marketQty.toFixed(8)), fee: "0",
         isTaker: 1,
       }).returning();
+      // Update pair lastPrice so the ticker reflects this synthetic fill.
+      // This mirrors what tryMatch() does for real matched orders and ensures
+      // the chart / last-price widget always shows the most recent trade price
+      // regardless of whether it came from a real user order or a bot simulation.
+      await db.update(pairsTable).set({
+        lastPrice: indexPx,
+        volume24h: sql`"volume_24h" + ${String(marketQty.toFixed(8))}::numeric`,
+        quoteVolume24h: sql`"quote_volume_24h" + ${String((marketQty * mid).toFixed(8))}::numeric`,
+      }).where(eq(pairsTable.id, pair.id));
       try {
         const tradePayload = JSON.stringify({
           id: trade.id, pairId: pair.id, side: marketSide,
@@ -401,6 +410,8 @@ async function runBotForPair(bot: any, uid: number) {
         });
         await rLpush(`trades:${pair.symbol}`, tradePayload);
         await rPublish(`trades.${pair.symbol}`, JSON.parse(tradePayload));
+        // Keep Redis lastPrice key in sync — same TTL as tryMatch() uses
+        await rSet(`pair:${pair.symbol}:lastPrice`, indexPx, 60);
       } catch (e: any) {
         logger.warn({ err: e?.message }, "bot: failed to publish market trade");
       }

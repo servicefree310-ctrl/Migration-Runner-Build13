@@ -209,6 +209,9 @@ router.get("/orderbook", async (req, res): Promise<void> => {
 });
 
 // Public recent trades for a pair (no PII)
+// Only taker rows (isTaker=1) — each match produces one taker + one maker row
+// in the DB; showing only the taker avoids duplicates and correctly represents
+// the aggressive side (the order that crossed the book, whether user or bot).
 router.get("/recent-trades", async (req, res): Promise<void> => {
   const pairId = Number(req.query.pairId);
   const limit = Math.max(1, Math.min(Number(req.query.limit) || 30, 100));
@@ -220,7 +223,7 @@ router.get("/recent-trades", async (req, res): Promise<void> => {
     side: tradesTable.side,
     createdAt: tradesTable.createdAt,
   }).from(tradesTable)
-    .where(eq(tradesTable.pairId, pairId))
+    .where(and(eq(tradesTable.pairId, pairId), eq(tradesTable.isTaker, 1)))
     .orderBy(desc(tradesTable.createdAt))
     .limit(limit);
   res.json(rows.map(r => ({
