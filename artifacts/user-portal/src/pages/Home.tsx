@@ -916,37 +916,114 @@ export default function Home() {
       </section>
 
       {/* ─── REFERRAL BANNER ─────────────────────────────────────────── */}
-      <section className="relative w-full py-12 sm:py-14 overflow-hidden border-y border-border/50">
-        <div className="absolute inset-0 bg-gradient-to-r from-amber-950/30 via-background to-emerald-950/20 pointer-events-none" />
+      <section className="relative w-full py-14 sm:py-16 overflow-hidden border-y border-border/40">
+        {/* Background — theme-aware */}
+        <div className="absolute inset-0 bg-gradient-to-br from-amber-50 via-orange-50/40 to-background dark:from-amber-950/40 dark:via-background dark:to-emerald-950/20 pointer-events-none" />
+        <div className="absolute inset-0 opacity-[0.03] dark:opacity-[0.05] pointer-events-none"
+          style={{ backgroundImage: "radial-gradient(circle at 1px 1px, rgba(245,158,11,0.9) 1px, transparent 0)", backgroundSize: "28px 28px" }} />
+        <div className="absolute -top-20 left-1/3 h-72 w-72 rounded-full bg-amber-400/10 dark:bg-amber-500/8 blur-3xl pointer-events-none" />
+        <div className="absolute bottom-0 right-1/4 h-48 w-48 rounded-full bg-emerald-400/8 dark:bg-emerald-500/6 blur-3xl pointer-events-none" />
+
         <div className="relative container mx-auto px-4">
-          <div className="flex flex-col lg:flex-row items-center gap-8">
-            <Reveal className="flex-1 space-y-4 text-center lg:text-left">
-              <Badge variant="outline" className="border-amber-400/30 text-amber-400 bg-amber-500/5">
-                <Gem className="h-3 w-3 mr-1.5" />Invite &amp; Earn
-              </Badge>
-              <h2 className="text-xl sm:text-2xl lg:text-3xl font-extrabold tracking-tight">
-                Earn <span className="bg-gradient-to-r from-amber-400 to-orange-400 bg-clip-text text-transparent">20% commission</span> on every trade your friends make
+          <div className="grid lg:grid-cols-2 gap-10 lg:gap-16 items-center">
+
+            {/* ── Left: Copy ── */}
+            <Reveal className="space-y-5 text-center lg:text-left">
+              <div className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full border border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-400 text-xs font-bold">
+                <Gem className="h-3.5 w-3.5" />
+                Invite &amp; Earn
+              </div>
+
+              <h2 className="text-2xl sm:text-3xl lg:text-4xl font-extrabold tracking-tight leading-[1.15] text-foreground">
+                Earn{" "}
+                <span className="bg-gradient-to-r from-amber-500 to-orange-500 dark:from-amber-400 dark:to-orange-400 bg-clip-text text-transparent">
+                  20% commission
+                </span>{" "}
+                on every trade your friends make
               </h2>
-              <p className="text-muted-foreground text-sm max-w-lg">
-                Share your referral link. Earn 20% of trading fees from every friend — forever, across 5 referral levels.
+
+              <p className="text-muted-foreground text-sm sm:text-base max-w-lg mx-auto lg:mx-0 leading-relaxed">
+                Share your referral link. Earn 20% of trading fees from every friend —{" "}
+                <span className="font-semibold text-foreground">forever</span>, across 5 referral levels.
               </p>
-              <Button size="lg" className="bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white rounded-xl font-bold" asChild>
-                <Link href={user ? "/referrals" : "/signup"}>{user ? "View My Referrals" : "Get Referral Link"} <ArrowRight className="ml-2 h-4 w-4" /></Link>
+
+              {/* Mini 3-step how-it-works */}
+              <div className="flex flex-wrap gap-3 justify-center lg:justify-start items-center">
+                {[
+                  { n: "1", label: "Share your link" },
+                  { n: "2", label: "Friend signs up" },
+                  { n: "3", label: "You earn 20%" },
+                ].map((step, i) => (
+                  <div key={i} className="flex items-center gap-2">
+                    <div className="h-6 w-6 rounded-full bg-amber-500/15 dark:bg-amber-500/20 text-amber-700 dark:text-amber-400 text-[11px] font-black flex items-center justify-center shrink-0">
+                      {step.n}
+                    </div>
+                    <span className="text-xs font-semibold text-foreground">{step.label}</span>
+                    {i < 2 && <ArrowRight className="h-3 w-3 text-muted-foreground shrink-0" />}
+                  </div>
+                ))}
+              </div>
+
+              <Button
+                size="lg"
+                className="h-12 px-7 bg-gradient-to-r from-amber-500 to-orange-500 hover:from-amber-400 hover:to-orange-400 text-white rounded-xl font-bold shadow-lg shadow-amber-500/20"
+                asChild
+              >
+                <Link href={user ? "/referrals" : "/signup"}>
+                  {user ? "View My Referrals" : "Get Referral Link"}
+                  <ArrowRight className="ml-2 h-4 w-4" />
+                </Link>
               </Button>
             </Reveal>
-            <Reveal delay={100} className="flex-shrink-0 grid grid-cols-3 gap-3 sm:gap-4">
-              {[
-                { label: "Commission", value: "20%", sub: "of trading fees", color: "text-amber-400" },
-                { label: "Referral Levels", value: "5×", sub: "deep chain", color: "text-success" },
-                { label: "Avg. Monthly", value: "₹8K+", sub: "per referral", color: "text-violet-400" },
-              ].map(s => (
-                <div key={s.label} className="rounded-2xl border border-border/50 bg-card/60 p-4 text-center min-w-[6rem]">
-                  <div className={`text-2xl sm:text-3xl font-extrabold tabular-nums ${s.color}`}>{s.value}</div>
-                  <div className="text-[11px] font-semibold mt-1">{s.label}</div>
-                  <div className="text-[10px] text-muted-foreground mt-0.5">{s.sub}</div>
+
+            {/* ── Right: Stats + Level Chain ── */}
+            <Reveal delay={100} className="space-y-4">
+              {/* Stats cards */}
+              <div className="grid grid-cols-3 gap-3">
+                {[
+                  { label: "Commission",     value: "20%",  sub: "of trading fees", color: "text-amber-600 dark:text-amber-400",   bg: "border-amber-500/25 bg-amber-500/8" },
+                  { label: "Referral Levels",value: "5×",   sub: "deep chain",      color: "text-success",                         bg: "border-success/25 bg-success/8"     },
+                  { label: "Avg. Monthly",   value: "₹8K+", sub: "per referral",    color: "text-violet-600 dark:text-violet-400",  bg: "border-violet-500/25 bg-violet-500/8"},
+                ].map(s => (
+                  <div key={s.label} className={`rounded-2xl border p-4 text-center ${s.bg}`}>
+                    <div className={`text-2xl sm:text-3xl font-extrabold tabular-nums ${s.color}`}>{s.value}</div>
+                    <div className="text-[11px] font-semibold mt-1 text-foreground">{s.label}</div>
+                    <div className="text-[10px] text-muted-foreground mt-0.5">{s.sub}</div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Level chain card */}
+              <div className="rounded-2xl border border-border/50 bg-card/70 dark:bg-card/40 backdrop-blur p-5">
+                <div className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground mb-3 flex items-center gap-2">
+                  <Layers className="h-3 w-3" /> Referral Level Rewards
                 </div>
-              ))}
+                <div className="space-y-2.5">
+                  {[
+                    { lvl: "Level 1", desc: "Direct referrals",  pct: "20%", bar: 100, color: "bg-amber-500"    },
+                    { lvl: "Level 2", desc: "Friends of friends", pct: "10%", bar: 50,  color: "bg-amber-400"    },
+                    { lvl: "Level 3", desc: "3rd degree",         pct: "5%",  bar: 25,  color: "bg-orange-400"   },
+                    { lvl: "Level 4", desc: "4th degree",         pct: "3%",  bar: 15,  color: "bg-orange-300"   },
+                    { lvl: "Level 5", desc: "5th degree",         pct: "2%",  bar: 10,  color: "bg-orange-200"   },
+                  ].map(l => (
+                    <div key={l.lvl} className="flex items-center gap-3">
+                      <div className="w-14 shrink-0">
+                        <div className="text-[11px] font-bold text-foreground">{l.lvl}</div>
+                        <div className="text-[9px] text-muted-foreground">{l.desc}</div>
+                      </div>
+                      <div className="flex-1 h-1.5 bg-muted/60 rounded-full overflow-hidden">
+                        <div className={`h-full rounded-full ${l.color}`} style={{ width: `${l.bar}%` }} />
+                      </div>
+                      <div className="text-xs font-black text-amber-600 dark:text-amber-400 w-8 text-right shrink-0">{l.pct}</div>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 pt-3 border-t border-border/40 text-[10px] text-muted-foreground">
+                  Commission paid in the same currency as the trading fee — credited instantly per trade.
+                </div>
+              </div>
             </Reveal>
+
           </div>
         </div>
       </section>
