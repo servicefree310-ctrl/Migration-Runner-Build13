@@ -47,12 +47,17 @@ interface BotConfig {
 }
 
 function baseCfg(tier: 1 | 2 | 3): BotConfig {
+  // NOTE: spreadBps and priceStepBps use the "×100 finer" unit system:
+  //   halfSpread = spreadBps / 2_000_000   (not /20_000)
+  //   stepFrac   = priceStepBps / 1_000_000 (not /10_000)
+  // e.g. spreadBps=10 → ≈$1 spread on BTC at $95k; 33 → ≈$0.1 on ETH at $3k.
+  // DB is updated per-pair-type in the seed loop below; these are fallback defaults.
   if (tier === 1) return {
     // TIER 1: BTC / ETH — institutional-grade depth
-    spreadBps:            3,         // 0.03% — exchange-grade tight spread
+    spreadBps:            10,        // ≈$1 on BTC, ≈$0.03 on ETH (overridden per pair)
     levels:               12,
     orderSize:            "0.005",   // 0.005 BTC ≈ $475 per level at $95k
-    priceStepBps:         4,         // levels every 0.04%
+    priceStepBps:         10,        // ≈$1 step on BTC, ≈$0.03 on ETH
     topOfBookBoostPct:    120,       // top level = 2.2× size (thick best quote)
     refreshSec:           4,         // aggressive refresh
     maxOrderAgeSec:       45,
@@ -65,11 +70,11 @@ function baseCfg(tier: 1 | 2 | 3): BotConfig {
     marketTakerCooldownSec: 20,
   };
   if (tier === 2) return {
-    // TIER 2: large-cap alts
-    spreadBps:            6,         // 0.06% — tight for alts
+    // TIER 2: large-cap alts — USDT pairs overridden per-pair in seed loop
+    spreadBps:            100,       // ≈0.01% half-spread for alt USDT pairs
     levels:               10,
     orderSize:            "1.5",    // e.g. 1.5 SOL, 10 ADA, 2 BNB — varies by coin price
-    priceStepBps:         6,
+    priceStepBps:         50,
     topOfBookBoostPct:    90,
     refreshSec:           5,
     maxOrderAgeSec:       55,
@@ -83,10 +88,10 @@ function baseCfg(tier: 1 | 2 | 3): BotConfig {
   };
   // TIER 3: mid-caps
   return {
-    spreadBps:            10,        // 0.10% — still competitive for mid-caps
+    spreadBps:            100,       // tight but safe for mid-caps
     levels:               8,
     orderSize:            "8",
-    priceStepBps:         12,
+    priceStepBps:         50,
     topOfBookBoostPct:    60,
     refreshSec:           7,
     maxOrderAgeSec:       65,

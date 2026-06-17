@@ -303,8 +303,11 @@ async function runBotForPair(bot: any, uid: number) {
   const buyCount  = existing.filter(o => o.side === "buy").length;
   const sellCount = existing.filter(o => o.side === "sell").length;
 
-  const stepFrac   = bot.priceStepBps / 10_000;
-  const halfSpread = (bot.spreadBps / 20_000) * spreadMult;
+  // spreadBps and priceStepBps are stored in units of 0.0001 bps (100× finer
+  // than traditional bps) so that integer columns can represent sub-dollar
+  // spreads. e.g. spreadBps=10 → halfSpread=0.0005% → $0.95 on BTC at $95k.
+  const stepFrac   = bot.priceStepBps / 1_000_000;
+  const halfSpread = (bot.spreadBps   / 2_000_000) * spreadMult;
   const baseSize   = Number(bot.orderSize);
   const boostMult  = 1 + (Number(bot.topOfBookBoostPct ?? 0) / 100);
 
@@ -494,9 +497,43 @@ async function safeTick() {
   finally { ticking = false; }
 }
 
+// On startup: flush all Redis orderbook keys and cancel all open bot orders
+// in the DB so fresh tight-spread orders are placed immediately.
+async function flushOrderbookOnStartup() {
+  try {
+    const redis = getRedis();
+    if (redis) {
+      // SCAN for all orderbook:* keys and delete in one pass
+      let cursor = "0";
+      const toDelete: string[] = [];
+      do {
+        const [next, keys] = await redis.scan(cursor, "MATCH", "orderbook:*", "COUNT", 500);
+        cursor = next;
+        toDelete.push(...keys);
+      } while (cursor !== "0");
+      if (toDelete.length) {
+        await redis.del(...toDelete);
+        logger.info({ keys: toDelete.length }, "bot: flushed orderbook Redis keys on startup");
+      }
+    }
+
+    // Cancel all bot open orders in DB
+    const cancelled = await db
+      .update(ordersTable)
+      .set({ status: "cancelled", updatedAt: new Date() })
+      .where(and(eq(ordersTable.status, "open"), sql`${ordersTable.botId} IS NOT NULL`))
+      .returning({ id: ordersTable.id });
+    if (cancelled.length) logger.info({ count: cancelled.length }, "bot: cancelled stale bot orders in DB on startup");
+  } catch (e: any) {
+    logger.warn({ err: e?.message }, "bot: startup flush failed (non-fatal)");
+  }
+}
+
 export function startBotService(intervalMs = 3000) {
   if (started) return;
   started = true;
+  // Flush Redis orderbook + cancel stale DB orders → fresh tight-spread ones placed immediately
+  void flushOrderbookOnStartup();
   setInterval(() => { void safeTick(); }, intervalMs);
   logger.info({ intervalMs }, "bot service started");
 }
