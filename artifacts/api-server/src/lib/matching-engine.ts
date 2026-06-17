@@ -120,8 +120,13 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
           staleRemoved = true;
           return;
         }
-        if (maker.userId === taker.userId) {
+        const takerIsBot2 = (taker.isBot ?? 0) === 1;
+        const makerIsBot2 = (maker.isBot ?? 0) === 1;
+        if (maker.userId === taker.userId && !(takerIsBot2 && makerIsBot2)) {
           // Self-trade prevention: cancel the resting maker, refund, continue loop.
+          // Exception: bot-to-bot matches (both isBot=1) are allowed even when they
+          // share the same userId — they provide synthetic liquidity and carry no
+          // real funds, so the normal "gaming fee structure" risk does not apply.
           // Bot makers are synthetic and never had funds locked at placement, so
           // skip the wallet refund — otherwise we'd credit ghost balance and
           // push locked negative.

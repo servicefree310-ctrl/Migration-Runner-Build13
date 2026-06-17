@@ -1,8 +1,8 @@
-import { db, marketBotsTable, ordersTable, pairsTable, coinsTable, tradesTable, usersTable } from "@workspace/db";
+import { db, marketBotsTable, ordersTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
 import { asc, and, eq, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
-import { rZadd, rZrem, rSet, rDel, rLpush, rPublish } from "./redis";
+import { rZadd, rZrem, rSet, rDel, rPublish } from "./redis";
 import { tryMatch } from "./matching-engine";
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -391,41 +391,25 @@ async function runBotForPair(bot: any, uid: number) {
     }
 
     if (marketSide && marketQty > 0) {
-      const indexPx = roundPrice(mid);
+      // Place a real open market order and run it through the matching engine.
+      // The trade price comes from actual resting bot limit orders in the book,
+      // so the tape always reflects real book prices — never a synthetic mid.
+      // The matching engine skips wallet ops when isBot=1, so no ghost balances.
+      const priceCap = roundPrice(mid * (marketSide === "buy" ? 1.02 : 0.98));
       const [mktOrder] = await db.insert(ordersTable).values({
         userId: uid, pairId: pair.id, side: marketSide, type: "market",
-        price: indexPx, qty: String(marketQty.toFixed(8)),
-        filledQty: String(marketQty.toFixed(8)), avgPrice: indexPx,
-        status: "filled", isBot: 1, botId: bot.id,
+        price: priceCap, qty: String(marketQty.toFixed(8)),
+        filledQty: "0", avgPrice: "0",
+        status: "open", isBot: 1, botId: bot.id,
       }).returning();
-      const [trade] = await db.insert(tradesTable).values({
-        orderId: mktOrder.id, userId: uid, pairId: pair.id, side: marketSide,
-        price: indexPx, qty: String(marketQty.toFixed(8)), fee: "0",
-        isTaker: 1,
-      }).returning();
-      // Update pair lastPrice so the ticker reflects this synthetic fill.
-      // This mirrors what tryMatch() does for real matched orders and ensures
-      // the chart / last-price widget always shows the most recent trade price
-      // regardless of whether it came from a real user order or a bot simulation.
-      await db.update(pairsTable).set({
-        lastPrice: indexPx,
-        volume24h: sql`"volume_24h" + ${String(marketQty.toFixed(8))}::numeric`,
-        quoteVolume24h: sql`"quote_volume_24h" + ${String((marketQty * mid).toFixed(8))}::numeric`,
-      }).where(eq(pairsTable.id, pair.id));
-      try {
-        const tradePayload = JSON.stringify({
-          id: trade.id, pairId: pair.id, side: marketSide,
-          price: Number(mid.toFixed(8)), qty: Number(marketQty.toFixed(8)),
-          ts: Date.now(), bot: true, market: true,
-        });
-        await rLpush(`trades:${pair.symbol}`, tradePayload);
-        await rPublish(`trades.${pair.symbol}`, JSON.parse(tradePayload));
-        // Keep Redis lastPrice key in sync — same TTL as tryMatch() uses
-        await rSet(`pair:${pair.symbol}:lastPrice`, indexPx, 60);
-      } catch (e: any) {
-        logger.warn({ err: e?.message }, "bot: failed to publish market trade");
+      const result = await tryMatch(mktOrder.id);
+      // If no opposing orders exist in the book yet, cancel the dangling open order
+      if (result.trades === 0) {
+        await db.update(ordersTable)
+          .set({ status: "cancelled", updatedAt: new Date() })
+          .where(eq(ordersTable.id, mktOrder.id));
       }
-      logger.info({ botId: bot.id, symbol: pair.symbol, side: marketSide, qty: marketQty.toFixed(4), reason: marketReason }, "bot: fired market order");
+      logger.info({ botId: bot.id, symbol: pair.symbol, side: marketSide, qty: marketQty.toFixed(4), reason: marketReason, matched: result.trades }, "bot: fired market order");
     }
   }
 
