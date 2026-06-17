@@ -34,3 +34,10 @@ externalPort = 3000
 [[ports]]
 localPort = 23744
 externalPort = 3002
+
+[userenv]
+
+[userenv.shared]
+KYC_UPLOAD_DIR = "/home/runner/workspace/uploads/kyc"
+INTERNAL_SECRET = "03416907bcb943d099f9da52270f6fb438e1f380f23c4a0a8f1569d4a9944bc4"
+AI_INTEGRATIONS_ANTHROPIC_BASE_URL = "https://api.anthropic.com"
