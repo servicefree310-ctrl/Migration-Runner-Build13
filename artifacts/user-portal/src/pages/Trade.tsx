@@ -996,30 +996,47 @@ export default function Trade() {
                 <span className="text-right">Amount ({base})</span>
                 <span className="text-right">Time</span>
               </div>
-              {(tradeFeed === "market"
-                ? (trades.length > 0 ? trades : dbTrades).slice(0, 100)
-                : myTrades.slice(0, 100)
-              ).map((t, i) => (
-                <div key={i} className="grid grid-cols-3 py-[2px] px-1 hover:bg-muted/20 transition-colors rounded">
-                  <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
-                  <span className="text-right tabular-nums">{fmtNum(t.qty, 4)}</span>
-                  <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
-                </div>
-              ))}
-              {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && dbTradesLoading && (
-                <div className="animate-pulse px-1 py-1 space-y-[3px]">
-                  {Array.from({ length: 18 }).map((_, i) => (
-                    <div key={`tr-sh-${i}`} className="grid grid-cols-3 py-[2px] px-1 gap-2">
-                      <div className={`h-3 rounded ${i % 3 === 0 ? "bg-destructive/25" : "bg-success/20"}`} style={{ width: `${50 + Math.random() * 40}%` }} />
-                      <div className="h-3 rounded bg-muted/40 ml-auto" style={{ width: `${35 + Math.random() * 45}%` }} />
-                      <div className="h-3 rounded bg-muted/30 ml-auto" style={{ width: `${30 + Math.random() * 35}%` }} />
-                    </div>
-                  ))}
-                </div>
-              )}
-              {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && !dbTradesLoading && (
-                <div className="py-6 text-center text-muted-foreground text-xs">No recent trades</div>
-              )}
+              {(() => {
+                const MIN_ROWS = 22;
+                const displayList = (tradeFeed === "market"
+                  ? (trades.length > 0 ? trades : dbTrades).slice(0, 100)
+                  : myTrades.slice(0, 100));
+                const isMarketLoading = tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && dbTradesLoading;
+                const padCount = Math.max(0, MIN_ROWS - displayList.length);
+                // deterministic widths so React doesn't re-render shimmer rows on every tick
+                const W1 = [55,72,60,80,50,68,75,58,65,82,53,70,63,78,56,73,61,79,52,67,76,59];
+                const W2 = [60,45,70,50,65,55,75,40,68,48,72,42,62,58,78,44,66,52,74,46,64,56];
+                const W3 = [45,55,35,65,40,60,30,70,38,58,42,62,32,68,36,64,34,72,48,54,38,66];
+                return (
+                  <>
+                    {displayList.map((t, i) => (
+                      <div key={i} className="grid grid-cols-3 py-[2px] px-1 hover:bg-muted/20 transition-colors rounded">
+                        <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
+                        <span className="text-right tabular-nums">{fmtNum(t.qty, 4)}</span>
+                        <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
+                      </div>
+                    ))}
+                    {/* Shimmer pad — shown while loading OR when fewer than MIN_ROWS */}
+                    {(isMarketLoading || padCount > 0) && (
+                      <div className="animate-pulse space-y-[3px] pt-[2px]">
+                        {Array.from({ length: isMarketLoading ? MIN_ROWS : padCount }).map((_, i) => (
+                          <div key={`sh-${i}`} className="grid grid-cols-3 py-[2px] px-1 gap-2">
+                            <div
+                              className={`h-3 rounded ${i % 4 === 0 ? "bg-destructive/20" : "bg-success/15"}`}
+                              style={{ width: `${W1[i % W1.length]}%` }}
+                            />
+                            <div className="h-3 rounded bg-muted/35 ml-auto" style={{ width: `${W2[i % W2.length]}%` }} />
+                            <div className="h-3 rounded bg-muted/25 ml-auto" style={{ width: `${W3[i % W3.length]}%` }} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {tradeFeed === "market" && trades.length === 0 && dbTrades.length === 0 && !dbTradesLoading && (
+                      <div className="py-6 text-center text-muted-foreground text-xs">No recent trades</div>
+                    )}
+                  </>
+                );
+              })()}
               {tradeFeed === "mine" && myTrades.length === 0 && (
                 <div className="py-6 text-center text-muted-foreground text-xs">
                   {user ? "You haven't made any trades on this pair yet." : "Log in to see your trade history."}
