@@ -569,6 +569,15 @@ export default function Futures() {
     onError: (err: any) => toast.error(err?.message || "Close failed"),
   });
 
+  const closeLimitMutation = useMutation({
+    mutationFn: (data: any) => post("/futures/order", data),
+    onSuccess: () => {
+      toast.success("Limit close order placed");
+      qc.invalidateQueries({ queryKey: ["futures"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "Limit close failed"),
+  });
+
   const leverageMutation = useMutation({
     mutationFn: (lv: number) => post("/futures/leverage", { currency: base, pair: quote, leverage: lv }),
     onSuccess: (_d: any, lv: number) => toast.success(`Leverage set to ${lv}×`),
@@ -725,6 +734,19 @@ export default function Futures() {
           mark={lastPx}
           onClose={(p) => closeMutation.mutate(p)}
           closingId={closeMutation.variables?.id as any}
+          onCloseLimit={(p, price, qty) => {
+            const sideStr = String(p.side || "long").toLowerCase();
+            closeLimitMutation.mutate({
+              currency: p.currency || base,
+              pair: p.pair || quote,
+              side: sideStr === "long" ? "sell" : "buy",
+              type: "limit",
+              price,
+              qty,
+              leverage: Number(p.leverage ?? 10),
+              reduceOnly: true,
+            });
+          }}
           onEditSltp={(p) => {
             setSltpEditPos(p);
             setSltpEditSl(p.stopLoss ?? "");
@@ -1584,6 +1606,113 @@ export default function Futures() {
 }
 
 // ──────────────────────────────────────────────────────────────────
+// Close-position popover: Market or Limit
+// ──────────────────────────────────────────────────────────────────
+function ClosePositionPopover({
+  p, sideStr, markPx, isClosing, onCloseMarket, onCloseLimit,
+}: {
+  p: any; sideStr: string; markPx: number; isClosing: boolean;
+  onCloseMarket: (p: any) => void;
+  onCloseLimit: (p: any, price: number, qty: number) => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const [limitPrice, setLimitPrice] = useState("");
+  const [closeQty, setCloseQty] = useState("");
+  const size = Number(p.amount ?? p.size ?? p.qty ?? 0);
+  const closeSide = sideStr === "long" ? "Sell" : "Buy";
+
+  const handleMarket = () => {
+    onCloseMarket({ ...p, side: sideStr });
+    setOpen(false);
+  };
+
+  const handleLimit = () => {
+    const px = parseFloat(limitPrice);
+    const qty = parseFloat(closeQty) || size;
+    if (!px || px <= 0 || qty <= 0) return;
+    onCloseLimit(p, px, qty);
+    setOpen(false);
+    setLimitPrice("");
+    setCloseQty("");
+  };
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50 flex items-center gap-0.5"
+          disabled={isClosing}
+          aria-label="Close position"
+        >
+          <X className="h-3 w-3" /> Close
+        </button>
+      </PopoverTrigger>
+      <PopoverContent className="w-60 p-3" align="end" side="left">
+        <div className="text-xs font-semibold mb-2 text-foreground">Close Position</div>
+        <div className="text-[10px] text-muted-foreground mb-2">
+          {sideStr.toUpperCase()} · {size.toFixed(4)} · {closeSide} to close
+        </div>
+        <Tabs defaultValue="market" className="w-full">
+          <TabsList className="h-7 w-full mb-2">
+            <TabsTrigger value="market" className="flex-1 text-xs h-6">Market</TabsTrigger>
+            <TabsTrigger value="limit" className="flex-1 text-xs h-6">Limit</TabsTrigger>
+          </TabsList>
+
+          <TabsContent value="market" className="space-y-2 mt-0">
+            <div className="text-[11px] text-muted-foreground">
+              Close all <span className="font-semibold text-foreground">{size.toFixed(4)}</span> at mark price&nbsp;
+              <span className="font-semibold text-foreground">{markPx > 0 ? markPx.toFixed(2) : "—"}</span>
+            </div>
+            <Button
+              size="sm" variant="destructive"
+              className="w-full h-7 text-xs"
+              onClick={handleMarket}
+              disabled={isClosing}
+            >
+              {isClosing ? "Closing…" : "Close at Market"}
+            </Button>
+          </TabsContent>
+
+          <TabsContent value="limit" className="space-y-2 mt-0">
+            <div className="text-[11px] text-muted-foreground mb-1">
+              Reduce-only <span className="font-semibold text-foreground">{closeSide}</span> limit order
+            </div>
+            <div className="space-y-1.5">
+              <div>
+                <div className="text-[10px] text-muted-foreground mb-0.5">Price</div>
+                <Input
+                  type="number" placeholder={markPx > 0 ? markPx.toFixed(2) : "0.00"}
+                  value={limitPrice}
+                  onChange={(e) => setLimitPrice(e.target.value)}
+                  className="h-7 text-xs"
+                />
+              </div>
+              <div>
+                <div className="text-[10px] text-muted-foreground mb-0.5">Qty <span className="opacity-60">(blank = full position)</span></div>
+                <Input
+                  type="number" placeholder={size.toFixed(4)}
+                  value={closeQty}
+                  onChange={(e) => setCloseQty(e.target.value)}
+                  className="h-7 text-xs"
+                />
+              </div>
+            </div>
+            <Button
+              size="sm"
+              className="w-full h-7 text-xs"
+              onClick={handleLimit}
+              disabled={!limitPrice || isClosing}
+            >
+              Place Limit Close
+            </Button>
+          </TabsContent>
+        </Tabs>
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────
 // Positions table
 // ──────────────────────────────────────────────────────────────────
 function PositionsTable({
@@ -1595,6 +1724,7 @@ function PositionsTable({
   mark,
   onClose,
   closingId,
+  onCloseLimit,
   onEditSltp,
   onSharePnl,
 }: {
@@ -1606,6 +1736,7 @@ function PositionsTable({
   mark: number;
   onClose: (p: any) => void;
   closingId?: string | number;
+  onCloseLimit?: (p: any, price: number, qty: number) => void;
   onEditSltp?: (p: any) => void;
   onSharePnl?: (p: any, pnl: number, roe: number) => void;
 }) {
@@ -1699,14 +1830,14 @@ function PositionsTable({
                   >
                     <Share2 className="h-3 w-3" />
                   </button>
-                  <button
-                    className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50"
-                    onClick={() => onClose({ ...p, side: sideStr })}
-                    disabled={closingId === p.id}
-                    aria-label="Close position"
-                  >
-                    <X className="h-3 w-3 inline-block" /> Close
-                  </button>
+                  <ClosePositionPopover
+                    p={p}
+                    sideStr={sideStr}
+                    markPx={markPx}
+                    isClosing={closingId === p.id}
+                    onCloseMarket={onClose}
+                    onCloseLimit={onCloseLimit ?? (() => {})}
+                  />
                 </div>
               </td>
             </tr>
