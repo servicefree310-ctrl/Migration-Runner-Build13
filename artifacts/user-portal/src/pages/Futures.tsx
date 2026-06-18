@@ -874,7 +874,7 @@ export default function Futures() {
         <div className={`order-3 lg:order-1 w-full ${isPro ? "lg:w-72" : "lg:w-64"} flex flex-col bg-card/40 shrink-0 border-t lg:border-t-0 lg:border-r border-border h-[38vh] lg:h-auto`}>
           <div className="flex flex-row lg:flex-col h-full min-h-0">
           {/* Orderbook */}
-          <div className="w-1/2 lg:w-full lg:h-1/2 flex flex-col border-r lg:border-r-0 lg:border-b border-border min-h-0">
+          <div className="w-1/2 lg:w-full flex flex-col border-r lg:border-r-0 lg:border-b border-border min-h-0 lg:max-h-[55%]">
             <div className="px-3 py-2 flex items-center justify-between border-b border-border">
               <span className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground">Order Book</span>
               {isPro && spread > 0 && (
@@ -931,7 +931,7 @@ export default function Futures() {
             </div>
           </div>
           {/* Recent trades */}
-          <div className="w-1/2 lg:w-full lg:h-1/2 flex flex-col min-h-0">
+          <div className="w-1/2 lg:w-full lg:flex-1 flex flex-col min-h-0">
             <div className="px-3 py-2 flex items-center justify-between border-b border-border gap-2">
               <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider">
                 <button
