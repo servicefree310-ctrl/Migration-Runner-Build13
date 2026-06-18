@@ -15,10 +15,11 @@
  */
 
 import { db, futuresOrdersTable, futuresTradesTable, marketBotsTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
-import { asc, and, eq, inArray, sql } from "drizzle-orm";
+import { asc, and, eq, inArray, or, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
 import { rPublish } from "./redis";
+import { applyFills, type ResolvedPair } from "../routes/futures";
 
 // ── Go RPC (mirrors the private helper in routes/futures.ts) ─────────────────
 const GO_BASE = process.env["GO_SERVICE_URL"] || "http://127.0.0.1:23004";
@@ -80,6 +81,137 @@ async function getBotUserId(): Promise<number | null> {
 // ── Bot constants ─────────────────────────────────────────────────────────────
 const FUTURES_LEVERAGE    = 1;          // 1× — simplest for synthetic liquidity
 const MAX_ORDER_AGE_MS    = 15_000;     // cancel orders older than 15 s — keeps spread tight
+
+// ── Fill-on-cross: fill user limit orders when index price crosses them ────────
+//
+// Every bot tick, scan all open non-bot limit futures orders for the pair.
+// If the current index price has crossed a user's limit price (mid ≤ bid price
+// for BUY orders, mid ≥ ask price for SELL orders), the order is executable.
+// We fill it completely — regardless of size — by placing a matching bot
+// market order on the opposite side through the Go engine, then calling
+// applyFills() to settle positions + wallets exactly as the live route does.
+async function fillCrossedUserOrders(
+  botId:       number,
+  botUserId:   number,
+  pairId:      number,
+  pair:        ResolvedPair,
+  mid:         number,
+): Promise<number> {
+  // Find all open / partial non-bot limit orders where mid has crossed.
+  const openUserOrders = await db
+    .select()
+    .from(futuresOrdersTable)
+    .where(and(
+      eq(futuresOrdersTable.pairId,  pairId),
+      eq(futuresOrdersTable.isBot,   0),
+      eq(futuresOrdersTable.type,    "limit"),
+      or(
+        eq(futuresOrdersTable.status, "OPEN"),
+        eq(futuresOrdersTable.status, "PARTIAL"),
+      )!,
+    ));
+
+  let filledCount = 0;
+
+  for (const order of openUserOrders) {
+    const limitPx  = Number(order.price ?? 0);
+    if (!(limitPx > 0)) continue;
+
+    // Execution condition:
+    //   BUY  limit → fill when mid ≤ limitPx  (market fell to/below the bid)
+    //   SELL limit → fill when mid ≥ limitPx  (market rose to/above the ask)
+    const crossed =
+      (order.side === "buy"  && mid <= limitPx) ||
+      (order.side === "sell" && mid >= limitPx);
+    if (!crossed) continue;
+
+    const remaining = Math.max(0, Number(order.qty) - Number(order.filledQty ?? 0));
+    if (remaining < 1e-8) continue;
+
+    const fillSide: "buy" | "sell" = order.side === "buy" ? "sell" : "buy";
+
+    try {
+      // 1. Insert a bot market order on the opposite side sized to the full
+      //    remaining qty.  isBot=1 → applyFills skips wallet/position ops for
+      //    the bot, but applies them correctly for the user (maker side).
+      const [botOrder] = await db.insert(futuresOrdersTable).values({
+        userId:      botUserId,
+        pairId,
+        side:        fillSide,
+        type:        "market",
+        price:       String(limitPx.toFixed(8)), // price cap at limit px
+        qty:         String(remaining.toFixed(8)),
+        filledQty:   "0",
+        avgFillPrice:"0",
+        leverage:    FUTURES_LEVERAGE,
+        marginType:  "isolated",
+        marginLocked:"0",
+        reduceOnly:  false,
+        status:      "OPEN",
+        fee:         "0",
+        isBot:       1,
+      }).returning();
+
+      // 2. Submit to Go engine.  It matches the bot market order against the
+      //    user's resting limit order (different userIds → no self-trade block).
+      const match = await goRpc("/internal/futures/place", {
+        orderId: botOrder.id,
+        userId:  botUserId,
+        pairId,
+        side:    fillSide,
+        type:    "market",
+        price:   limitPx,
+        qty:     remaining,
+        isBot:   true,
+      }, 8000) as any;
+
+      if (match?.trades?.length > 0) {
+        // 3. Apply fills: creates/updates user position + settles wallets.
+        //    Bot side is no-op (isBot=1 in trade records).
+        await applyFills(botOrder, match, pair);
+        filledCount++;
+        logger.info({
+          botId, pairId,
+          userOrderId: order.id,
+          userId:      order.userId,
+          side:        order.side,
+          limitPx,
+          remaining:   remaining.toFixed(8),
+          fills:       match.trades.length,
+        }, "futures-bot: filled crossed user order (fill-on-cross)");
+      } else {
+        // Go engine found no resting counterpart — the order may not be in Go's
+        // in-memory book (e.g. after a server restart).  Seed it and cancel the
+        // unfilled bot order; the next tick will retry if still crossed.
+        try {
+          await goRpc("/internal/futures/seed", {
+            pairId,
+            orders: [{
+              id:     order.id,
+              userId: order.userId,
+              side:   order.side,
+              price:  limitPx,
+              qty:    remaining,
+              isBot:  false,
+            }],
+          }, 3000);
+        } catch { /* best-effort — Go may be restarting */ }
+
+        await db.update(futuresOrdersTable)
+          .set({ status: "CANCELLED", updatedAt: new Date() })
+          .where(eq(futuresOrdersTable.id, botOrder.id));
+
+        logger.warn({ botId, pairId, userOrderId: order.id, mid, limitPx },
+          "futures-bot: fill-on-cross — Go returned no trades; seeded & will retry");
+      }
+    } catch (err: any) {
+      logger.warn({ botId, pairId, orderId: order.id, err: err?.message },
+        "futures-bot: fillCrossedUserOrders failed for order");
+    }
+  }
+
+  return filledCount;
+}
 
 // ── Per-pair bot tick ─────────────────────────────────────────────────────────
 async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
@@ -150,6 +282,28 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
     }
     logger.info({ botId: bot.id, pairId, count: wrongSide.length, mid }, "futures-bot: cancelled wrong-side");
   }
+
+  // ── 2.5. Fill-on-cross: fill user limit orders where index crossed price ─────
+  // Build the ResolvedPair object needed by applyFills so it can settle
+  // positions and wallets exactly the same way the live order route does.
+  const resolvedPair: ResolvedPair = {
+    id:             pairId,
+    baseSymbol:     baseCoin.symbol,
+    quoteSymbol:    quoteCoin.symbol,
+    baseCoinId:     Number(pair.baseCoinId),
+    quoteCoinId:    Number(pair.quoteCoinId),
+    pricePrecision: Number(pair.pricePrecision ?? 2),
+    qtyPrecision:   Number(pair.qtyPrecision   ?? 4),
+    minQty:         Number(pair.minQty         ?? 0),
+    maxLeverage:    Number(pair.maxLeverage    ?? 100),
+    mmRate:         Number(pair.mmRate         ?? 0.005),
+    takerFeeRate:   Number(pair.takerFee        ?? 0.0006),
+    makerFeeRate:   Number(pair.makerFee        ?? 0.0002),
+    futuresEnabled: Boolean(pair.futuresEnabled),
+    futuresStartAt: pair.futuresStartAt ?? null,
+    lastPrice:      Number(pair.lastPrice      ?? 0),
+  };
+  await fillCrossedUserOrders(bot.id, userId, pairId, resolvedPair, mid);
 
   // ── 3. Replenish book levels ────────────────────────────────────────────────
   const cancelledIds = new Set([...stale.map(o => o.id), ...wrongSide.map(o => o.id)]);

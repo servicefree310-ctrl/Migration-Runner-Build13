@@ -95,7 +95,7 @@ async function goRpc(path: string, body: any, timeoutMs = 5000): Promise<any> {
   } finally { clearTimeout(t); }
 }
 
-interface ResolvedPair {
+export interface ResolvedPair {
   id: number; baseSymbol: string; quoteSymbol: string;
   baseCoinId: number; quoteCoinId: number;
   pricePrecision: number; qtyPrecision: number;
@@ -601,7 +601,7 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
  *       * any released margin from reducing/closing returns to balance,
  *       * realized PnL credits/debits balance net of fees.
  */
-async function applyFills(taker: any, match: any, pair: ResolvedPair): Promise<any> {
+export async function applyFills(taker: any, match: any, pair: ResolvedPair): Promise<any> {
   // Pre-load VIP tiers for all involved users (outside the tx to avoid long-lived reads).
   const allUserIds = Array.from(new Set<number>([
     Number(taker.userId),
