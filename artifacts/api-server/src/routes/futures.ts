@@ -909,21 +909,56 @@ r.delete("/futures/order/:id", bicryptoAuth, async (req: any, res: Response): Pr
 });
 
 // ── GET /futures/position ─────────────────────────────────────────────
+// Supports ?status=closed for position history view.
 r.get("/futures/position", bicryptoAuth, async (req: any, res: Response): Promise<void> => {
   const u = req.bcUser;
   const currency = String(req.query.currency || "");
   const pairSym = String(req.query.pair || "");
-  const conds = [eq(futuresPositionsTable.userId, u.id), eq(futuresPositionsTable.status, "open")];
+  const statusFilter = String(req.query.status || "open").toLowerCase();
+  const isClosed = statusFilter === "closed";
+  const limitN = isClosed ? 100 : 200;
+
+  const conds = [
+    eq(futuresPositionsTable.userId, u.id),
+    eq(futuresPositionsTable.status, isClosed ? "closed" : "open"),
+  ];
   let pair: ResolvedPair | null = null;
   if (currency && pairSym) {
     pair = await resolvePair(currency, pairSym);
     if (!pair) { res.json({ data: [] }); return; }
     conds.push(eq(futuresPositionsTable.pairId, pair.id));
   }
-  const rows = await db.select().from(futuresPositionsTable).where(and(...conds)).orderBy(desc(futuresPositionsTable.openedAt)).limit(200);
+  const orderCol = isClosed ? futuresPositionsTable.closedAt : futuresPositionsTable.openedAt;
+  const rows = await db.select().from(futuresPositionsTable)
+    .where(and(...conds)).orderBy(desc(orderCol)).limit(limitN);
   if (rows.length === 0) { res.json({ data: [] }); return; }
 
-  // Resolve pairs for symbol display + mark price.
+  // Helper to enrich a position row with its total fee from close orders.
+  const enrichWithFee = async (r: any, p: ResolvedPair) => {
+    // Sum fee from FILLED reduce-only orders for this position.
+    const feeRows = await db.select({ fee: futuresOrdersTable.fee })
+      .from(futuresOrdersTable)
+      .where(and(
+        eq(futuresOrdersTable.userId, u.id),
+        eq(futuresOrdersTable.pairId, p.id),
+        eq(futuresOrdersTable.reduceOnly, true),
+        eq(futuresOrdersTable.status, "FILLED"),
+      ));
+    const totalFee = feeRows.reduce((s, f) => s + Number(f.fee ?? 0), 0);
+    const grossPnl = Number(r.realizedPnl ?? 0);
+    return {
+      ...positionToFlutter(r, p, Number(r.markPrice ?? 0)),
+      // For closed positions, markPrice IS the close price (set on fill).
+      exitPrice: Number(r.markPrice ?? 0),
+      grossPnl,
+      closeFee: totalFee,
+      netPnl: grossPnl - totalFee,
+      closedAt: r.closedAt ? new Date(r.closedAt).toISOString() : null,
+      closeReason: r.closeReason ?? null,
+    };
+  };
+
+  // Resolve pairs for symbol display + mark price when no specific pair filter.
   if (!pair) {
     const pairIds = Array.from(new Set(rows.map((r) => r.pairId)));
     const pairs = await db.select().from(pairsTable).where(inArray(pairsTable.id, pairIds));
@@ -948,12 +983,24 @@ r.get("/futures/position", bicryptoAuth, async (req: any, res: Response): Promis
         lastPrice: Number(p.lastPrice ?? 0),
       });
     }
+    if (isClosed) {
+      const enriched = await Promise.all(rows.flatMap((r) => {
+        const p = pairById.get(r.pairId);
+        if (!p) return [];
+        return [enrichWithFee(r, p)];
+      }));
+      res.json({ data: enriched }); return;
+    }
     res.json({ data: rows.flatMap((r) => {
       const p = pairById.get(r.pairId);
       if (!p) return [];
       return [positionToFlutter(r, p, p.lastPrice ?? Number(r.markPrice))];
     }) });
     return;
+  }
+  if (isClosed) {
+    const enriched = await Promise.all(rows.map((r) => enrichWithFee(r, pair!)));
+    res.json({ data: enriched }); return;
   }
   res.json({ data: rows.map((r) => positionToFlutter(r, pair!, pair!.lastPrice || Number(r.markPrice))) });
 });

@@ -342,7 +342,7 @@ export default function Futures() {
   const [tpPrice, setTpPrice] = useState("");
   const [slPrice, setSlPrice] = useState("");
   const [reduceOnly, setReduceOnly] = useState(false);
-  const [bottomTab, setBottomTab] = useState<"positions" | "open" | "history" | "trades">("positions");
+  const [bottomTab, setBottomTab] = useState<"positions" | "posHistory" | "open" | "history" | "trades">("positions");
   const [pairScope, setPairScope] = useState<"this" | "all">("this");
   const [recentTradeFeed, setRecentTradeFeed] = useState<"market" | "mine">("market");
 
@@ -493,6 +493,23 @@ export default function Futures() {
     if (Array.isArray(d.data)) return d.data;
     return [];
   }, [tradesQuery.data]);
+
+  // ─── Closed Position History ─────────────────
+  const posHistoryQuery = useQuery<any>({
+    queryKey: ["futures", "positions", "history", base, quote, bottomTab, pairScope],
+    queryFn: () => pairScope === "this"
+      ? get(`/futures/position?status=closed&currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}`)
+      : get(`/futures/position?status=closed`),
+    enabled: !!user && bottomTab === "posHistory",
+    refetchInterval: 20000,
+  });
+  const posHistoryRows: any[] = useMemo(() => {
+    const d = posHistoryQuery.data;
+    if (!d) return [];
+    if (Array.isArray(d)) return d;
+    if (Array.isArray(d.data)) return d.data;
+    return [];
+  }, [posHistoryQuery.data]);
 
   // User's own fills for the "Mine" recent-trades sidebar feed
   const { data: myFillsRaw, isLoading: myFillsLoading } = useQuery<any>({
@@ -744,6 +761,9 @@ export default function Futures() {
           <TabsTrigger value="positions" className="text-xs h-9 px-3 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:text-foreground rounded-none">
             Positions <span className="ml-1.5 text-[10px] text-muted-foreground">({positions.length})</span>
           </TabsTrigger>
+          <TabsTrigger value="posHistory" className="text-xs h-9 px-3 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:text-foreground rounded-none">
+            Pos. History
+          </TabsTrigger>
           <TabsTrigger value="open" className="text-xs h-9 px-3 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:text-foreground rounded-none">
             Open Orders <span className="ml-1.5 text-[10px] text-muted-foreground">({openOrderRows.length})</span>
           </TabsTrigger>
@@ -814,6 +834,15 @@ export default function Futures() {
             setSltpEditTp(p.takeProfit ?? "");
           }}
           onSharePnl={(p, pnl, roe) => setPnlSharePos({ ...p, _pnl: pnl, _roe: roe })}
+        />
+      </TabsContent>
+      <TabsContent value="posHistory" className="flex-1 m-0 overflow-auto">
+        <PositionHistoryTable
+          rows={posHistoryRows}
+          loggedOut={!user}
+          isError={posHistoryQuery.isError}
+          isFetching={posHistoryQuery.isFetching && !posHistoryQuery.data}
+          onRetry={() => posHistoryQuery.refetch()}
         />
       </TabsContent>
       <TabsContent value="open" className="flex-1 m-0 overflow-auto">
@@ -2477,5 +2506,115 @@ function TradesTable({
         })}
       </tbody>
     </table>
+  );
+}
+
+// ─── Position History Table ───────────────────────────────────────────────────
+function PositionHistoryTable({
+  rows, loggedOut, isError, isFetching, onRetry,
+}: {
+  rows: any[]; loggedOut: boolean; isError: boolean; isFetching: boolean; onRetry: () => void;
+}) {
+  if (loggedOut) {
+    return <div className="px-4 py-6 text-xs text-center text-muted-foreground">Log in to see your position history.</div>;
+  }
+  if (isFetching) {
+    return <div className="px-4 py-6 text-xs text-center text-muted-foreground animate-pulse">Loading position history…</div>;
+  }
+  if (isError) {
+    return (
+      <div className="px-4 py-4 text-xs text-center text-destructive flex flex-col items-center gap-2">
+        <span>⚠ Couldn't load position history.</span>
+        <button onClick={onRetry} className="underline text-primary">Retry</button>
+      </div>
+    );
+  }
+  if (rows.length === 0) {
+    return <div className="px-4 py-6 text-xs text-center text-muted-foreground">No closed positions yet.</div>;
+  }
+
+  // Summary totals bar
+  const totalNet = rows.reduce((s, r) => s + Number(r.netPnl ?? r.realizedPnl ?? 0), 0);
+  const totalFee = rows.reduce((s, r) => s + Number(r.closeFee ?? 0), 0);
+  const quoteSymbol = rows[0]?.quoteSymbol ?? rows[0]?.pair ?? "USDT";
+
+  return (
+    <div className="flex flex-col h-full">
+      {/* Summary strip */}
+      <div className="flex items-center gap-4 px-3 py-1.5 bg-muted/20 border-b border-border/40 text-[10px] text-muted-foreground">
+        <span>Total realized</span>
+        <span className={`font-bold tabular-nums ${totalNet >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+          {totalNet >= 0 ? "+" : ""}{totalNet.toFixed(4)} {quoteSymbol}
+        </span>
+        <span className="ml-auto">Total fees: <span className="text-amber-400 font-mono">{totalFee.toFixed(4)} {quoteSymbol}</span></span>
+      </div>
+      <div className="flex-1 overflow-auto">
+        <table className="w-full text-xs">
+          <thead className="bg-muted/20 text-[10px] uppercase tracking-wider text-muted-foreground sticky top-0">
+            <tr>
+              <th className="text-left px-3 py-1.5 font-medium">Closed</th>
+              <th className="text-left px-2 py-1.5 font-medium">Symbol</th>
+              <th className="text-left px-2 py-1.5 font-medium">Side</th>
+              <th className="text-right px-2 py-1.5 font-medium">Qty</th>
+              <th className="text-right px-2 py-1.5 font-medium">Entry</th>
+              <th className="text-right px-2 py-1.5 font-medium">Exit</th>
+              <th className="text-right px-2 py-1.5 font-medium">Realized PnL</th>
+              <th className="text-right px-2 py-1.5 font-medium">Fee</th>
+              <th className="text-right px-2 py-1.5 font-medium">Net PnL</th>
+              <th className="text-right px-2 py-1.5 font-medium">Lev</th>
+            </tr>
+          </thead>
+          <tbody>
+            {rows.map((r: any) => {
+              const isLong = String(r.side || "long").toLowerCase() === "long";
+              const entryPx = Number(r.entryPrice ?? r.avgEntryPrice ?? 0);
+              const exitPx = Number(r.exitPrice ?? r.markPrice ?? 0);
+              const qty = Number(r.qty ?? r.size ?? 0);
+              const grossPnl = Number(r.grossPnl ?? r.realizedPnl ?? 0);
+              const fee = Number(r.closeFee ?? 0);
+              const netPnl = Number(r.netPnl ?? grossPnl);
+              const lev = Number(r.leverage ?? 1);
+              const closedTs = r.closedAt ? new Date(r.closedAt).getTime() : null;
+              const priceDecimals = exitPx > 1000 ? 2 : exitPx > 1 ? 4 : 6;
+              const symbol = r.symbol ?? `${r.currency ?? ""}${r.pair ?? ""}`;
+              const reason = String(r.closeReason ?? "user_close").replace(/_/g, " ");
+              return (
+                <tr key={r.id ?? r.uid} className="border-b border-border last:border-b-0 hover:bg-muted/15 group">
+                  <td className="px-3 py-1.5 text-[10px] text-muted-foreground tabular-nums whitespace-nowrap">
+                    {closedTs
+                      ? new Date(closedTs).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })
+                      : "—"}
+                    <div className="text-[9px] text-muted-foreground/50 capitalize">{reason}</div>
+                  </td>
+                  <td className="px-2 py-1.5 font-semibold whitespace-nowrap">{symbol}</td>
+                  <td className={`px-2 py-1.5 font-bold ${isLong ? "text-emerald-400" : "text-red-400"}`}>
+                    {isLong ? "LONG" : "SHORT"}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">{qty.toFixed(4)}</td>
+                  <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted-foreground">
+                    {entryPx.toFixed(priceDecimals)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono tabular-nums">
+                    {exitPx.toFixed(priceDecimals)}
+                  </td>
+                  <td className={`px-2 py-1.5 text-right font-mono tabular-nums font-semibold ${grossPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                    {grossPnl >= 0 ? "+" : ""}{grossPnl.toFixed(4)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right font-mono tabular-nums text-amber-400">
+                    {fee > 0 ? `−${fee.toFixed(4)}` : "—"}
+                  </td>
+                  <td className={`px-2 py-1.5 text-right font-mono tabular-nums font-bold ${netPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                    {netPnl >= 0 ? "+" : ""}{netPnl.toFixed(4)}
+                  </td>
+                  <td className="px-2 py-1.5 text-right text-muted-foreground">
+                    {lev}x
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
