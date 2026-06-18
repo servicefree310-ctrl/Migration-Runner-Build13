@@ -58,22 +58,6 @@ const router: IRouter = Router();
 const adminOnly = requireRole("admin", "superadmin");
 const supportPlus = requireRole("admin", "superadmin", "support", "finance", "compliance", "marketing");
 
-// Push certain settings to the Go service immediately after DB save.
-// Fire-and-forget — never delays the HTTP response.
-function pushGoSetting(key: string, value: string): void {
-  if (key !== "ws.ping_interval_sec") return;
-  const sec = parseInt(value, 10);
-  if (!sec || sec < 1 || sec > 300) return;
-  const goBase = process.env.GO_SERVICE_URL || "http://127.0.0.1:23004";
-  const secret = process.env.INTERNAL_SECRET;
-  const hdrs: Record<string, string> = { "Content-Type": "application/json" };
-  if (secret) hdrs["X-Internal-Secret"] = secret;
-  fetch(`${goBase}/internal/futures/config`, {
-    method: "POST", headers: hdrs,
-    body: JSON.stringify({ pingIntervalSec: sec }),
-  }).catch(() => {}); // Go service may not always be up
-}
-
 // Dashboard stats
 router.get("/admin/stats", supportPlus, async (_req, res): Promise<void> => {
   const [users] = await db.select({ c: sql<number>`count(*)::int` }).from(usersTable);
@@ -2347,11 +2331,9 @@ router.put("/admin/settings/:key", adminOnly, async (req, res): Promise<void> =>
   const existing = await db.select().from(settingsTable).where(eq(settingsTable.key, key)).limit(1);
   if (existing.length === 0) {
     const [s] = await db.insert(settingsTable).values({ key, value: v }).returning();
-    pushGoSetting(key, v);
     res.status(201).json(s); return;
   }
   const [s] = await db.update(settingsTable).set({ value: v }).where(eq(settingsTable.key, key)).returning();
-  pushGoSetting(key, v);
   res.json(s);
 });
 

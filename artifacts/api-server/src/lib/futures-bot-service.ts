@@ -2,9 +2,9 @@
  * futures-bot-service.ts
  *
  * Synthetic liquidity provider for futures pairs.
- * Places market-making limit orders around the index price via the Go
- * matching engine.  Mirrors the spot bot-service pattern but targets the
- * futures_orders table + Go RPC instead of Redis + tryMatch.
+ * Places market-making limit orders around the index price via the Redis
+ * matching engine.  Mirrors the spot bot-service pattern and targets the
+ * futures_orders table + Redis engine.
  *
  * Design:
  *   - Leader-gated: only the elected leader places / cancels orders.
@@ -69,7 +69,7 @@ const MAX_ORDER_AGE_MS    = 15_000;     // cancel orders older than 15 s — kee
 // If the current index price has crossed a user's limit price (mid ≤ bid price
 // for BUY orders, mid ≥ ask price for SELL orders), the order is executable.
 // We fill it completely — regardless of size — by placing a matching bot
-// market order on the opposite side through the Go engine, then calling
+// market order on the opposite side through the Redis engine, then calling
 // applyFills() to settle positions + wallets exactly as the live route does.
 async function fillCrossedUserOrders(
   botId:       number,
@@ -179,7 +179,7 @@ async function fillCrossedUserOrders(
           .where(eq(futuresOrdersTable.id, botOrder.id));
 
         logger.warn({ botId, pairId, userOrderId: order.id, mid, limitPx },
-          "futures-bot: fill-on-cross — Go returned no trades; seeded & will retry");
+          "futures-bot: fill-on-cross — engine returned no trades; seeded & will retry");
       }
     } catch (err: any) {
       logger.warn({ botId, pairId, orderId: order.id, err: err?.message },
@@ -399,8 +399,8 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
 // Every ~5s, inserts 1-3 synthetic futures_trades rows for the pair so the
 // "Recent Trades" panel shows high-frequency live data.
 //
-// The Go engine has self-trade prevention — a bot user cannot take from its own
-// resting limit orders. We bypass Go and insert trade records directly.
+// Self-trade prevention means a bot user cannot take from its own resting
+// limit orders via the engine. We bypass it and insert trade records directly.
 // Fill price comes from resting bot limit orders, keeping it realistic.
 const TAKER_INTERVAL_MS = 5_000;
 const takerLastFired   = new Map<number, number>(); // pairId → timestamp
@@ -541,7 +541,7 @@ async function tick(): Promise<void> {
 export function startFuturesBotService(intervalMs = 4000): void {
   if (started) return;
   started = true;
-  // 6 s startup delay — let price feeds + Go engine initialise first.
+  // 6 s startup delay — let price feeds + Redis engine initialise first.
   setTimeout(() => {
     void tick().catch(() => null);
     setInterval(() => { void tick().catch(() => null); }, intervalMs);

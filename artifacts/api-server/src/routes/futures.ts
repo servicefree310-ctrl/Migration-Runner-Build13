@@ -1,15 +1,15 @@
 // Futures trading endpoints — Bicrypto v5 contract for the Flutter mobile UI
-// and admin panel. The matching itself runs in the Go service (see
-// artifacts/go-service); this router is responsible for:
+// and admin panel. Matching runs via the Redis-based engine in
+// lib/futures-matching-engine.ts. This router is responsible for:
 //
 //   - validating + persisting the order in `futures_orders`,
 //   - locking margin in the user's futures wallet,
-//   - asking Go to match it,
+//   - submitting to the Redis matching engine,
 //   - atomically applying the resulting fills (insert futures_trades,
 //     advance the order, upsert the user's per-pair position, settle wallets),
 //   - exposing list / cancel / leverage / close-position endpoints.
 //
-// Funding + risk + auto-liquidation continue to live in lib/futures-engine.ts
+// Funding + risk + auto-liquidation live in lib/futures-engine.ts
 // (60s/30s/5s ticks). This module is NOT responsible for those.
 
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
@@ -567,7 +567,7 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
 });
 
 /**
- * Apply the trades returned by the Go matcher in a single DB transaction:
+ * Apply the trades returned by the Redis matching engine in a single DB transaction:
  *   - INSERT one futures_trades row per fill (taker + maker bookkeeping)
  *   - UPDATE both orders' filled_qty / status / avg_fill_price / fee
  *   - UPSERT both users' positions (open / increase / reduce / flip / close)
@@ -1181,7 +1181,7 @@ r.post("/futures/position", bicryptoAuth, (req, res, next) => {
   res.status(500).json({ message: "internal routing error" });
 });
 
-// ── Boot helper: re-seed Go's in-memory book from OPEN/PARTIAL limit orders
+// ── Boot helper: re-seed the Redis book from OPEN/PARTIAL limit orders
 export async function restoreBooksOnBoot(): Promise<void> {
   try {
     const rows = await db.select().from(futuresOrdersTable).where(and(
