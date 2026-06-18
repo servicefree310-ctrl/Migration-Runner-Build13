@@ -705,17 +705,33 @@ function FileUploadField({ label, testId, url, setUrl, hint }: {
   const [uploading, setUploading] = useState(false);
   const [preview, setPreview] = useState(false);
 
+  const compressImage = (file: File): Promise<string> =>
+    new Promise((resolve, reject) => {
+      const objUrl = URL.createObjectURL(file);
+      const img = new Image();
+      img.onload = () => {
+        URL.revokeObjectURL(objUrl);
+        const MAX_W = 1200, MAX_H = 900;
+        const ratio = Math.min(MAX_W / img.width, MAX_H / img.height, 1);
+        const w = Math.round(img.width * ratio);
+        const h = Math.round(img.height * ratio);
+        const canvas = document.createElement("canvas");
+        canvas.width = w; canvas.height = h;
+        const ctx = canvas.getContext("2d");
+        if (!ctx) { reject(new Error("Canvas unavailable")); return; }
+        ctx.drawImage(img, 0, 0, w, h);
+        resolve(canvas.toDataURL("image/jpeg", 0.72));
+      };
+      img.onerror = () => { URL.revokeObjectURL(objUrl); reject(new Error("Image load failed")); };
+      img.src = objUrl;
+    });
+
   const onFile = async (file: File) => {
-    if (file.size > 8 * 1024 * 1024) { toast.error("File too large — maximum 8 MB"); return; }
+    if (file.size > 10 * 1024 * 1024) { toast.error("File too large — maximum 10 MB"); return; }
     if (!file.type.startsWith("image/")) { toast.error("Invalid type — JPG, PNG, WEBP only"); return; }
     setUploading(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(reader.result as string);
-        reader.onerror = () => reject(new Error("Read failed"));
-        reader.readAsDataURL(file);
-      });
+      const dataUrl = await compressImage(file);
       setUrl(dataUrl);
       toast.success(`${label} uploaded`);
     } catch (e: any) {

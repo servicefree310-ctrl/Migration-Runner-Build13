@@ -333,7 +333,7 @@ app.use(cookieParser());
 app.use("/api", webhooksRouter);
 
 app.use(express.json({
-  limit: "2mb",
+  limit: "20mb",
   // Capture the raw request body so HMAC-signed API key requests can recompute
   // the signature against the EXACT bytes the client sent. Reconstructing from
   // req.body via JSON.stringify is unsafe — key order and whitespace differences
