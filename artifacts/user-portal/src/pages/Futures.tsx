@@ -581,6 +581,7 @@ export default function Futures() {
         currency: pos.currency || base,
         pair: pos.pair || quote,
         side: String(pos.side || "long").toLowerCase(),
+        qty: pos.qty,   // partial-close qty from the slider
       }),
     }),
     onSuccess: () => {
@@ -764,7 +765,7 @@ export default function Futures() {
               side: sideStr === "long" ? "sell" : "buy",
               type: "limit",
               price,
-              qty,
+              amount: qty,  // POST /futures/order reads b.amount, not b.qty
               leverage: Number(p.leverage ?? 10),
               reduceOnly: true,
             });

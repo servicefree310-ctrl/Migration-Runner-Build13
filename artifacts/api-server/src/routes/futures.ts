@@ -1019,7 +1019,10 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
   const closeSide: "buy" | "sell" = pos.side === "long" ? "sell" : "buy";
   const refPrice = pair.lastPrice;
   if (!(refPrice > 0)) { res.status(400).json({ message: "Mark price unavailable" }); return; }
-  const qty = Number(pos.qty);
+  const posQtyFull = Number(pos.qty);
+  const reqQty = Number(b.qty);
+  // Honor partial-close qty from the modal slider; fall back to full position.
+  const qty = (reqQty > 0 && reqQty < posQtyFull) ? reqQty : posQtyFull;
   const marginToLock = (qty * refPrice) / Number(pos.leverage);
 
   let orderRow: any;
@@ -1097,13 +1100,49 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
       })().catch(() => null);
     }
   } else {
-    // No counterparty available — refund and report.
+    // No counterparty in the order book — force-close at mark price directly.
+    // Mirrors applyFillToPosition's reduce/close path so wallets stay consistent.
+    const entry      = Number(pos.entryPrice);
+    const pnl        = pos.side === "long"
+      ? (refPrice - entry) * qty
+      : (entry - refPrice) * qty;
+    const posMargin      = Number(pos.marginAmount);
+    const releasedMargin = posQtyFull > 0 ? (posMargin * qty) / posQtyFull : posMargin;
+    const remainingQty   = posQtyFull - qty;
+    const { taker: takerRate } = await getFuturesFeeRates(u.vipTier ?? 0);
+    const fee = qty * refPrice * takerRate;
+
     await db.transaction(async (tx) => {
+      // Return the close-order pre-lock (didn't match, so nothing was at risk).
       if (actualLocked > 0) await releaseMargin(tx, u.id, pair.quoteCoinId, actualLocked);
-      await tx.update(futuresOrdersTable).set({ status: "REJECTED", updatedAt: new Date() })
-        .where(eq(futuresOrdersTable.id, orderRow.id));
+      // Mark the resting order as filled at mark price.
+      await tx.update(futuresOrdersTable).set({
+        status: "FILLED", filledQty: String(qty),
+        avgFillPrice: String(refPrice), fee: String(fee), updatedAt: new Date(),
+      }).where(eq(futuresOrdersTable.id, orderRow.id));
+      // Update the position: partial reduce or full close.
+      if (remainingQty < 1e-12) {
+        await tx.update(futuresPositionsTable).set({
+          qty: "0", marginAmount: "0",
+          markPrice: String(refPrice),
+          realizedPnl: sql`${futuresPositionsTable.realizedPnl} + ${pnl}`,
+          status: "closed", closedAt: new Date(), closeReason: "user_close",
+        }).where(eq(futuresPositionsTable.id, pos.id));
+      } else {
+        const newMargin = posMargin - releasedMargin;
+        const liq = calcLiqPrice(pos.side as "long" | "short", entry, remainingQty, newMargin, pair.mmRate);
+        await tx.update(futuresPositionsTable).set({
+          qty: String(remainingQty),
+          marginAmount: String(newMargin),
+          markPrice: String(refPrice),
+          liquidationPrice: String(liq),
+          realizedPnl: sql`${futuresPositionsTable.realizedPnl} + ${pnl}`,
+        }).where(eq(futuresPositionsTable.id, pos.id));
+      }
+      // Release the position's proportional margin and settle PnL.
+      if (releasedMargin > 0) await releaseMargin(tx, u.id, pair.quoteCoinId, releasedMargin);
+      await applyPnl(tx, u.id, pair.quoteCoinId, pnl, fee);
     });
-    res.status(400).json({ message: "No liquidity to close at market" }); return;
   }
 
   // Re-read the (now updated) position to return current state to the client.
