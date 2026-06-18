@@ -17,6 +17,7 @@ import { startListingDiscovery } from "./lib/listing-discovery";
 import { startPriceAlertWorker } from "./lib/notifications";
 import { startBotEngine } from "./lib/bot-engine";
 import { startEarnEngine } from "./lib/earn-engine";
+import { startStopOrderEngine } from "./lib/stop-order-engine";
 import { startP2PEngine } from "./lib/p2p-engine";
 import { startAICreditEngine } from "./lib/ai-credit-engine";
 import { restoreBooksOnBoot } from "./routes/futures";
@@ -394,6 +395,7 @@ async function bootstrap() {
     startPriceAlertWorker();
     startBotEngine();
     startEarnEngine();
+    startStopOrderEngine();
     startP2PEngine();
     startAICreditEngine();
     // Re-seed the Go matching engine's in-memory book from any open futures

@@ -78,7 +78,7 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
   let totalTrades = 0;
   let finalStatus = "open";
   let finalRemaining = 0;
-  const maxFills = opts?.maxFills ?? 200;
+  const maxFills = opts?.maxFills ?? 500;
 
   // Cap iterations to avoid infinite loops on weird data, but keep it
   // generous so a single market or limit order can fully sweep many price
@@ -163,6 +163,14 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
         const fillQty = Math.min(remaining, makerRem);
         const tradePrice = Number(maker.price); // price-time priority: maker price
         const notional = fillQty * tradePrice;
+
+        // Dust-fill guard: skip fills whose quote notional is too small to
+        // produce a meaningful fee or ledger entry. This prevents dust-qty
+        // orders (e.g. bot remainder of 1e-10 BTC) from creating near-zero
+        // trade records and bloating the trade log. We stop the loop rather
+        // than remove the maker, so the maker remains as a resting order.
+        const MIN_NOTIONAL = 1e-6;
+        if (notional < MIN_NOTIONAL) { stop = true; return; }
 
         // Load admin-configured fees (with GST baked in) for both taker and maker
         const takerRates = await getSpotFeeRates(opts?.takerVipTier ?? 0);

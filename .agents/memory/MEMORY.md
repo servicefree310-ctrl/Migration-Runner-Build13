@@ -1,1 +1,2 @@
 - [Zebvix Platform Setup](zebvix-setup.md) — full crypto exchange; key gotchas for Go service, Anthropic client, DB seeding, and git lock workaround
+- [Spot matching engine fixes](spot-engine-fixes.md) — IOC/FOK/post_only/stop_limit/stop_market added; maxFills 500; min-notional guard; takerInBook; per-pair slippage column

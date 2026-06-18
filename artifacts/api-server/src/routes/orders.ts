@@ -17,29 +17,34 @@ import { logger } from "../lib/logger";
 // finiteness here so a bad client sees a clean 400 instead of a 500 bubbling
 // up from the inner engine. .strict() blocks mass-assignment of fields the
 // engine doesn't expect (status, userId, fee overrides, etc).
+const LIMIT_TYPES = ["limit", "ioc", "fok", "post_only", "stop_limit"] as const;
+const MARKET_TYPES = ["market", "stop_market"] as const;
+const STOP_TYPES  = ["stop_limit", "stop_market"] as const;
+
 const PlaceOrderBody = z.object({
-  pairId: z.coerce.number().int().positive(),
-  side: z.enum(["buy", "sell"]),
-  type: z.enum(["limit", "market"]),
-  qty: z.coerce.number().finite().positive(),
-  price: z.coerce.number().finite().positive().optional(),
+  pairId:    z.coerce.number().int().positive(),
+  side:      z.enum(["buy", "sell"]),
+  type:      z.enum(["limit", "market", "ioc", "fok", "post_only", "stop_limit", "stop_market"]),
+  qty:       z.coerce.number().finite().positive(),
+  price:     z.coerce.number().finite().positive().optional(),
+  stopPrice: z.coerce.number().finite().positive().optional(),
 }).strict().superRefine((data, ctx) => {
-  // Limit orders REQUIRE a price; market orders MUST NOT carry one (otherwise
-  // the engine would silently ignore it and the user might think their limit
-  // price was respected).
-  if (data.type === "limit" && data.price == null) {
-    ctx.addIssue({ code: "custom", path: ["price"], message: "price required for limit orders" });
-  }
-  if (data.type === "market" && data.price != null) {
+  const needsPrice = (LIMIT_TYPES as readonly string[]).includes(data.type);
+  const noPrice    = (MARKET_TYPES as readonly string[]).includes(data.type);
+  const needsStop  = (STOP_TYPES as readonly string[]).includes(data.type);
+  if (needsPrice && data.price == null)
+    ctx.addIssue({ code: "custom", path: ["price"], message: "price required for this order type" });
+  if (noPrice && data.price != null)
     ctx.addIssue({ code: "custom", path: ["price"], message: "price not allowed for market orders" });
-  }
+  if (needsStop && data.stopPrice == null)
+    ctx.addIssue({ code: "custom", path: ["stopPrice"], message: "stopPrice required for stop orders" });
 });
 
 async function pushOrderToRedis(o: any, pair: any, action: "new" | "cancel" | "fill") {
   const symbol = pair?.symbol ?? `pair-${o.pairId}`;
   const score = (o.side === "buy" ? -1 : 1) * Number(o.price);
   const member = JSON.stringify({ id: o.id, userId: o.userId, side: o.side, type: o.type, price: Number(o.price), qty: Number(o.qty), filledQty: Number(o.filledQty ?? 0), status: o.status, ts: Date.now() });
-  if (action === "new" && o.status === "open" && o.type === "limit") {
+  if (action === "new" && o.status === "open" && (o.type === "limit" || o.type === "post_only")) {
     await rZadd(`orderbook:${symbol}:${o.side}`, score, String(o.id));
     await rSet(`orderbook:${symbol}:order:${o.id}`, member, 86400);
   }
@@ -60,6 +65,82 @@ async function pushTradeToRedis(trade: any, pair: any) {
 }
 
 const router: IRouter = Router();
+
+// ── Redis helpers for advanced order types ────────────────────────────────
+
+/** Returns true if a limit order at `limitPrice` would immediately cross
+ *  the current best opposite resting order (used by post_only check). */
+async function wouldCrossBook(symbol: string, side: "buy" | "sell", limitPrice: number): Promise<boolean> {
+  const { getRedis } = await import("../lib/redis");
+  const r = getRedis();
+  if (!r) return false;
+  const bookSide = side === "buy" ? "sell" : "buy";
+  const top = await r.zrange(`orderbook:${symbol}:${bookSide}`, 0, 0, "WITHSCORES");
+  if (!top || top.length < 2) return false;
+  const score = Number(top[1]);
+  const bestOppPrice = bookSide === "sell" ? score : -score;
+  return side === "buy" ? limitPrice >= bestOppPrice : limitPrice <= bestOppPrice;
+}
+
+/** Returns the total resting qty available on the opposite side at prices
+ *  acceptable to this order — used by FOK pre-check. */
+async function availableQtyForSide(symbol: string, side: "buy" | "sell", limitPrice: number): Promise<number> {
+  const { getRedis } = await import("../lib/redis");
+  const r = getRedis();
+  if (!r) return 0;
+  const bookSide = side === "buy" ? "sell" : "buy";
+  const entries = await r.zrange(`orderbook:${symbol}:${bookSide}`, 0, 499, "WITHSCORES");
+  if (!entries || entries.length < 2) return 0;
+  const keys: string[] = [];
+  const prices: number[] = [];
+  for (let i = 0; i < entries.length; i += 2) {
+    const score = Number(entries[i + 1]);
+    const p = bookSide === "sell" ? score : -score;
+    if (side === "buy" && p > limitPrice) continue;
+    if (side === "sell" && p < limitPrice) continue;
+    keys.push(`orderbook:${symbol}:order:${entries[i]}`);
+    prices.push(p);
+  }
+  if (keys.length === 0) return 0;
+  const payloads = await r.mget(...keys);
+  let total = 0;
+  for (const p of payloads) {
+    if (!p) continue;
+    const o = JSON.parse(p);
+    total += Number(o.qty ?? 0) - Number(o.filledQty ?? 0);
+  }
+  return total;
+}
+
+/** Cancel order + refund locked balance. Used when post_only or FOK
+ *  pre-checks fail so the lock from the DB transaction is unwound. */
+async function cancelOrderAndRefund(order: any, userId: number, pair: any, vipTier: number, quoteWalletType: string): Promise<void> {
+  await db.transaction(async (tx) => {
+    const fees = await getSpotFeeRates(vipTier);
+    if (order.side === "buy") {
+      const release = (Number(order.qty) - Number(order.filledQty ?? 0)) * Number(order.price) * (1 + fees.taker);
+      const [w] = await tx.select().from(walletsTable)
+        .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, pair.quoteCoinId), eq(walletsTable.walletType, quoteWalletType)))
+        .for("update").limit(1);
+      if (w) await tx.update(walletsTable).set({
+        balance: sql`${walletsTable.balance} + ${release}`,
+        locked: sql`${walletsTable.locked} - ${release}`,
+        updatedAt: new Date(),
+      }).where(eq(walletsTable.id, w.id));
+    } else {
+      const rem = Number(order.qty) - Number(order.filledQty ?? 0);
+      const [w] = await tx.select().from(walletsTable)
+        .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, pair.baseCoinId), eq(walletsTable.walletType, "spot")))
+        .for("update").limit(1);
+      if (w) await tx.update(walletsTable).set({
+        balance: sql`${walletsTable.balance} + ${rem}`,
+        locked: sql`${walletsTable.locked} - ${rem}`,
+        updatedAt: new Date(),
+      }).where(eq(walletsTable.id, w.id));
+    }
+    await tx.update(ordersTable).set({ status: "cancelled", updatedAt: new Date() }).where(eq(ordersTable.id, order.id));
+  });
+}
 
 async function ensureWallet(tx: any, userId: number, coinId: number, walletType: string) {
   const [w] = await tx.select().from(walletsTable)
@@ -287,26 +368,25 @@ export async function placeSpotOrder(opts: {
   vipTier: number;
   pairId: number;
   side: "buy" | "sell";
-  type: "limit" | "market";
+  type: "limit" | "market" | "ioc" | "fok" | "post_only" | "stop_limit" | "stop_market";
   qty: number;
   price?: number;
+  stopPrice?: number;
 }): Promise<{ order: any; matched: number }> {
-  const { userId, vipTier, pairId, side, type, qty, price } = opts;
-  if (!pairId || !["buy", "sell"].includes(side) || !["limit", "market"].includes(type)) {
-    const e: any = new Error("pairId, side(buy/sell), type(limit/market) required");
-    e.code = 400; throw e;
+  const { userId, vipTier, pairId, side, type, qty, price, stopPrice } = opts;
+  const ALL_TYPES = ["limit","market","ioc","fok","post_only","stop_limit","stop_market"];
+  if (!pairId || !["buy","sell"].includes(side) || !ALL_TYPES.includes(type)) {
+    const e: any = new Error("pairId, side(buy/sell), type required"); e.code = 400; throw e;
   }
   const qtyNum = Number(qty);
   if (!Number.isFinite(qtyNum) || qtyNum <= 0) {
     const e: any = new Error("qty must be positive"); e.code = 400; throw e;
   }
 
-  // Slippage cap for MARKET orders: a market buy will never sweep above
-  // lastPrice * (1 + MARKET_SLIPPAGE_PCT), and a market sell will never
-  // hit a bid below lastPrice * (1 - MARKET_SLIPPAGE_PCT). This protects
-  // users from manipulated thin books while still letting liquidity-rich
-  // markets fill instantly.
-  const MARKET_SLIPPAGE_PCT = 0.10;
+  const isStopType    = type === "stop_limit" || type === "stop_market";
+  const isMarketType  = type === "market" || type === "stop_market";
+  const isRestingType = type === "limit" || type === "post_only";
+  const isImmediate   = isMarketType || type === "ioc" || type === "fok";
 
   const created = await db.transaction(async (tx) => {
       const [pair] = await tx.select().from(pairsTable).where(eq(pairsTable.id, Number(pairId))).limit(1);
@@ -323,24 +403,31 @@ export async function placeSpotOrder(opts: {
       if (minQty > 0 && qtyNum < minQty) { const e: any = new Error(`Min qty is ${minQty}`); e.code = 400; throw e; }
 
       const fees = await getSpotFeeRates(vipTier);
-      const isMarket = type === "market";
-      const feeRate = isMarket ? fees.taker : fees.maker;
+      // IOC and FOK are aggressive (taker) even though they carry a limit price.
+      const feeRate = isImmediate ? fees.taker : fees.maker;
+      // Per-pair configurable slippage cap for market orders (default 10%)
+      const marketSlippagePct = Number((pair as any).marketSlippagePct ?? 0.10);
 
-      // Determine the price stored on the order row.
-      //  - LIMIT  → the user's chosen price (matching engine respects it)
-      //  - MARKET → the slippage cap, also used as the engine's worst-acceptable
-      //             price so it never crosses past ±10% of lastPrice.
+      // Price stored on the order row:
+      //  LIMIT / IOC / FOK / post_only → user's chosen price
+      //  MARKET                        → lastPrice ± slippage cap (worst-case sweep price)
+      //  STOP_LIMIT                    → user's chosen limit price (honoured at trigger)
+      //  STOP_MARKET                   → lastPrice ± slippage cap at placement time
+      //                                   (recalculated at trigger time by stop engine)
       let effPrice: number;
-      if (isMarket) {
+      if (isMarketType && !isStopType) {
         const lastPx = Number(pair.lastPrice);
         if (!Number.isFinite(lastPx) || lastPx <= 0) { const e: any = new Error("Market price unavailable"); e.code = 400; throw e; }
-        effPrice = side === "buy"
-          ? lastPx * (1 + MARKET_SLIPPAGE_PCT)
-          : lastPx * (1 - MARKET_SLIPPAGE_PCT);
+        effPrice = side === "buy" ? lastPx * (1 + marketSlippagePct) : lastPx * (1 - marketSlippagePct);
+      } else if (isStopType && type === "stop_market") {
+        const lastPx = Number(pair.lastPrice);
+        if (!Number.isFinite(lastPx) || lastPx <= 0) { const e: any = new Error("Market price unavailable"); e.code = 400; throw e; }
+        effPrice = side === "buy" ? lastPx * (1 + marketSlippagePct) : lastPx * (1 - marketSlippagePct);
       } else {
         effPrice = Number(price);
         if (!Number.isFinite(effPrice) || effPrice <= 0) { const e: any = new Error("limit price required"); e.code = 400; throw e; }
       }
+      void feeRate;
 
       // Lock balances against the WORST-CASE settlement.
       //  - BUY (market or limit): qty * price * (1 + takerFee)
@@ -373,34 +460,62 @@ export async function placeSpotOrder(opts: {
       const [o] = await tx.insert(ordersTable).values({
         userId, pairId: pair.id, side, type,
         price: String(effPrice), qty: String(qtyNum),
-        status: "open",
+        stopPrice: stopPrice != null ? String(stopPrice) : undefined,
+        status: isStopType ? "pending_trigger" : "open",
       }).returning();
       return { order: o, pair, quoteWalletType };
     });
   const { order, pair, quoteWalletType } = created as any;
 
-  // LIMIT orders rest in the book; MARKET orders never do (they may not be
-  // fully filled inside the slippage cap, in which case the leftover is
-  // refunded below).
-  if (order.type !== "market") {
+  // Stop orders: held as pending_trigger until the stop-order engine fires them
+  if (isStopType) {
+    await rPublish(`orders.${pair.symbol}`, { action: "new", order: { id: order.id, status: "pending_trigger", type: order.type } });
+    return { order, matched: 0 };
+  }
+
+  // post_only: reject immediately if the order would cross the spread now
+  if (type === "post_only") {
+    const crosses = await wouldCrossBook(pair.symbol, side, Number(order.price));
+    if (crosses) {
+      await cancelOrderAndRefund(order, userId, pair, vipTier, quoteWalletType);
+      const e: any = new Error("post_only order would cross the spread — order rejected");
+      e.code = 400; throw e;
+    }
+  }
+
+  // FOK: pre-check — enough liquidity to fill the entire order at this price?
+  if (type === "fok") {
+    const available = await availableQtyForSide(pair.symbol, side, Number(order.price));
+    if (available < qtyNum) {
+      await cancelOrderAndRefund(order, userId, pair, vipTier, quoteWalletType);
+      const e: any = new Error("Insufficient liquidity for Fill-Or-Kill order");
+      e.code = 400; throw e;
+    }
+  }
+
+  // Push resting orders (limit, post_only) into the Redis orderbook ZSET.
+  // IOC, FOK, market orders do NOT rest in the book.
+  if (isRestingType) {
     await pushOrderToRedis(order, pair, "new");
   }
 
-  // Run the matching engine for both market and limit. The engine honours
-  // `order.price` as the worst-acceptable price for either side, so market
-  // orders stop sweeping past their slippage cap.
-  const matchRes = await tryMatch(order.id, { takerVipTier: vipTier });
+  // Run the matching engine. takerInBook=true for orders already in the Redis
+  // ZSET so the engine can update the taker's ZSET payload inside the same
+  // locked transaction as each maker fill, preventing race conditions.
+  const matchRes = await tryMatch(order.id, {
+    takerVipTier: vipTier,
+    takerInBook: isRestingType,
+  });
 
   // Refresh the order row to see what actually filled.
   const [refreshed] = await db.select().from(ordersTable).where(eq(ordersTable.id, order.id)).limit(1);
   let final = refreshed ?? order;
 
-  // For MARKET orders: if there's leftover quantity (not enough liquidity
-  // within the slippage cap), cancel the rest and refund the unused lock so
-  // the user doesn't keep money frozen against a non-resting order.
-  if (final.type === "market" && final.status !== "filled") {
+  // For MARKET / IOC / FOK orders: cancel any unfilled remainder and refund
+  // the unused lock. These order types never rest in the book.
+  if (isImmediate && final.status !== "filled") {
     const remainingQty = Number(final.qty) - Number(final.filledQty ?? 0);
-    if (remainingQty > 1e-12) {
+    if (remainingQty > 1e-8) {
       await db.transaction(async (tx) => {
         const fees = await getSpotFeeRates(vipTier);
         if (final.side === "buy") {
@@ -431,8 +546,8 @@ export async function placeSpotOrder(opts: {
 
   if (final.status === "filled" || final.status === "cancelled" || final.status === "partial") {
     await pushOrderToRedis(final, pair, "fill");
-  } else if (final.type !== "market") {
-    // Resting limit order with no/partial fill — keep redis member up to date.
+  } else if (isRestingType) {
+    // Resting limit/post_only order with no fill — keep Redis member up to date.
     await rSet(`orderbook:${pair.symbol}:order:${final.id}`, JSON.stringify({
       id: final.id, userId: final.userId, side: final.side, type: final.type,
       price: Number(final.price), qty: Number(final.qty),
@@ -648,10 +763,10 @@ router.post("/orders", requireAuth, async (req, res): Promise<void> => {
     });
     return;
   }
-  const { pairId, side, type, price, qty } = parsed.data;
+  const { pairId, side, type, price, qty, stopPrice } = parsed.data;
   try {
     const result = await placeSpotOrder({
-      userId, vipTier, pairId, side, type, qty, price,
+      userId, vipTier, pairId, side, type, qty, price, stopPrice,
     });
     res.status(201).json(result.matched > 0 ? { ...result.order, matched: result.matched } : result.order);
   } catch (e: any) {
@@ -676,7 +791,7 @@ export async function cancelSpotOrderById(userId: number, id: number): Promise<a
         eq(ordersTable.isBot, 0),
       )).for("update").limit(1);
       if (!o) { const e: any = new Error("Order not found"); e.code = 404; throw e; }
-      if (o.status !== "open" && o.status !== "partial") { const e: any = new Error(`Cannot cancel — status is ${o.status}`); e.code = 400; throw e; }
+      if (!["open","partial","pending_trigger"].includes(o.status)) { const e: any = new Error(`Cannot cancel — status is ${o.status}`); e.code = 400; throw e; }
       const [pair] = await tx.select().from(pairsTable).where(eq(pairsTable.id, o.pairId)).limit(1);
       if (!pair) { const e: any = new Error("Pair missing"); e.code = 500; throw e; }
       const cancelCoins = await tx.select({ id: coinsTable.id, symbol: coinsTable.symbol })
@@ -738,7 +853,7 @@ export async function adminCancelSpotOrderById(id: number): Promise<any> {
     const [o] = await tx.select().from(ordersTable)
       .where(eq(ordersTable.id, id)).for("update").limit(1);
     if (!o) { const e: any = new Error("Order not found"); e.code = 404; throw e; }
-    if (o.status !== "open" && o.status !== "partial") {
+    if (!["open","partial","pending_trigger"].includes(o.status)) {
       const e: any = new Error(`Cannot cancel — status is ${o.status}`); e.code = 400; throw e;
     }
     const [pair] = await tx.select().from(pairsTable).where(eq(pairsTable.id, o.pairId)).limit(1);

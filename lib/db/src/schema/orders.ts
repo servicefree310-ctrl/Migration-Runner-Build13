@@ -18,6 +18,7 @@ export const ordersTable = pgTable("orders", {
   status: text("status").notNull().default("open"),
   isBot: integer("is_bot").notNull().default(0),
   botId: integer("bot_id"),
+  stopPrice: numeric("stop_price", { precision: 28, scale: 8 }),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => ({
