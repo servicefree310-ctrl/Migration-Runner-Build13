@@ -207,6 +207,10 @@ export function PriceChart({
   const priceLineRef    = useRef<IPriceLine | null>(null);
   const orderLinesRef   = useRef<Map<string, IPriceLine>>(new Map());
   const tradeMarkersRef = useRef<IPriceLine[]>([]);
+  // Always-current ref so series-creation effect can draw order lines without
+  // needing openOrders in its dependency array (which would re-create the series).
+  const openOrdersRef   = useRef(openOrders);
+  openOrdersRef.current = openOrders; // keep in sync on every render
   const lastTimeRef     = useRef<number>(0);
   const candlesRef      = useRef<Candle[]>([]);
   const atRightEdgeRef  = useRef<boolean>(true); // track if user has scrolled away from latest bar
@@ -505,6 +509,20 @@ export function PriceChart({
         break;
     }
     mainSeriesRef.current = s;
+    // Immediately apply any open orders that were already fetched before the
+    // series was (re)created — openOrders effect won't re-run on its own
+    // because its dep hasn't changed when only the series ref was swapped.
+    orderLinesRef.current.forEach((pl) => { try { s.removePriceLine(pl); } catch { /* */ } });
+    orderLinesRef.current = new Map();
+    for (const o of (openOrdersRef.current ?? [])) {
+      const px = Number(o.price ?? 0);
+      if (!px) continue;
+      const isBuyOL = String(o.side ?? "").toLowerCase() === "buy";
+      try {
+        const pl = s.createPriceLine({ price: px, color: isBuyOL ? "#10b981" : "#f43f5e", lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: isBuyOL ? "BUY" : "SELL" } as any);
+        orderLinesRef.current.set(String(o.id ?? px), pl);
+      } catch { /* */ }
+    }
     if (candlesRef.current.length > 0) {
       const displayCandles = kind === "heikinashi" ? computeHA(candlesRef.current) : candlesRef.current;
       applyCandlesToMain(displayCandles, kind, s);
