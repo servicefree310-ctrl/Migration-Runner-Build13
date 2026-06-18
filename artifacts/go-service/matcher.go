@@ -5,6 +5,12 @@ import (
         "time"
 )
 
+// minQty is the minimum meaningful quantity. IEEE-754 arithmetic leaves
+// residuals as small as ~1e-17 (e.g. 1.0 - 0.1 - 0.9 = 2.77e-17). Any
+// remaining qty below this threshold is treated as fully filled to prevent
+// ghost near-zero orders from resting permanently on the book.
+const minQty = 1e-8
+
 // Trade is a single fill produced by the matching engine.
 type Trade struct {
         TakerOrderID int64   `json:"takerOrderId"`
@@ -150,6 +156,11 @@ func (e *Engine) Place(pairID int64, taker *Order, orderType string) MatchResult
                 }
         }
 
+        // Clamp IEEE-754 sub-epsilon residuals (e.g. 2.77e-17) to exactly zero so
+        // they are never rested as ghost orders and don't appear in Remaining.
+        if remaining < minQty {
+                remaining = 0
+        }
         res.Filled = taker.Qty - remaining
         res.Remaining = remaining
         if res.Filled > 0 {

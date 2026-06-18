@@ -5,6 +5,23 @@ import (
         "sync"
 )
 
+// insertSorted inserts lv into levels at the correct sorted position using
+// binary search — O(log N) search + O(N) shift, avoiding a full re-sort on
+// every insert.
+func insertSorted(levels *[]*PriceLevel, lv *PriceLevel, descending bool) {
+        var i int
+        if descending {
+                // Bids: highest price first.
+                i = sort.Search(len(*levels), func(k int) bool { return (*levels)[k].Price <= lv.Price })
+        } else {
+                // Asks: lowest price first.
+                i = sort.Search(len(*levels), func(k int) bool { return (*levels)[k].Price >= lv.Price })
+        }
+        *levels = append(*levels, nil)
+        copy((*levels)[i+1:], (*levels)[i:])
+        (*levels)[i] = lv
+}
+
 // Side constants
 const (
         SideBuy  = "buy"
@@ -77,14 +94,7 @@ func (b *OrderBook) findLevel(side string, price float64) (*PriceLevel, bool) {
                 }
         }
         lv := &PriceLevel{Price: price}
-        *levels = append(*levels, lv)
-        if side == SideBuy {
-                // descending
-                sort.SliceStable(*levels, func(i, j int) bool { return (*levels)[i].Price > (*levels)[j].Price })
-        } else {
-                // ascending
-                sort.SliceStable(*levels, func(i, j int) bool { return (*levels)[i].Price < (*levels)[j].Price })
-        }
+        insertSorted(levels, lv, side == SideBuy)
         return lv, true
 }
 

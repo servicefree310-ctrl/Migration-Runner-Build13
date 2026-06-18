@@ -64,6 +64,12 @@ func (c *wsClient) addChannel(ch string) {
         c.channels[ch] = struct{}{}
 }
 
+func (c *wsClient) removeChannel(ch string) {
+        c.chMu.Lock()
+        defer c.chMu.Unlock()
+        delete(c.channels, ch)
+}
+
 func newServer() *Server {
         return &Server{
                 engine: NewEngine(),
@@ -173,6 +179,9 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
                 ch, _ := m["channel"].(string)
                 if t == "subscribe" && ch != "" {
                         cli.addChannel(ch)
+                }
+                if t == "unsubscribe" && ch != "" {
+                        cli.removeChannel(ch)
                 }
                 if t == "ping" {
                         cli.sendMu.Lock()

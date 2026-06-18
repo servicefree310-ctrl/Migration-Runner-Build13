@@ -4,6 +4,7 @@ import (
         "encoding/json"
         "net/http"
         "strconv"
+        "time"
 )
 
 // JSON helper.
@@ -66,7 +67,7 @@ func (s *Server) handlePlace(w http.ResponseWriter, r *http.Request) {
                 Price:  req.Price,
                 Qty:    req.Qty,
                 IsBot:  req.IsBot,
-                TS:     0,
+                TS:     time.Now().UnixNano(), // nanosecond timestamp for FIFO time-priority
         }, req.Type)
 
         // Fire-and-forget WS broadcasts for trades + book updates.
@@ -130,7 +131,7 @@ func (s *Server) handleSeed(w http.ResponseWriter, r *http.Request) {
                 s.engine.ResetBook(req.PairID)
         }
         for _, o := range req.Orders {
-                if o == nil || o.ID == 0 || o.Qty <= 0 {
+                if o == nil || o.ID == 0 || o.Qty <= 0 || o.Price <= 0 {
                         continue
                 }
                 if o.Side != SideBuy && o.Side != SideSell {
