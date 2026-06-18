@@ -17,7 +17,11 @@ import { Switch } from "@/components/ui/switch";
 import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
-import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { toast } from "sonner";
 import { useAuth } from "@/lib/auth";
 import { PriceChart } from "@/components/PriceChart";
@@ -581,6 +585,9 @@ export default function Trade() {
     side: "buy" | "sell"; orderType: string; base: string;
     quote: string; amount: string; price: string;
   } | null>(null);
+  const pendingPayloadRef = useRef<Record<string, any> | null>(null);
+  const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
+  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
 
   // ─── Mutations ────────────────────────────
   const orderMutation = useMutation({
@@ -636,22 +643,25 @@ export default function Trade() {
     if (!(amt > 0)) { toast.error("Enter an amount"); return; }
     if (type !== "market" && !(Number(price) > 0)) { toast.error("Enter a price"); return; }
     if (type === "stop" && !(Number(stopPrice) > 0)) { toast.error("Enter a stop trigger price"); return; }
-    pendingOrderRef.current = { side: side as "buy" | "sell", orderType: type, base, quote, amount, price };
     const slNum = slTpEnabled && slPrice ? Number(slPrice) : undefined;
     const tpNum = slTpEnabled && tpPrice ? Number(tpPrice) : undefined;
-    orderMutation.mutate({
-      currency: base,
-      pair: quote,
-      side,
-      type,
-      amount: amt,
+    pendingOrderRef.current = { side: side as "buy" | "sell", orderType: type, base, quote, amount, price };
+    pendingPayloadRef.current = {
+      currency: base, pair: quote, side, type, amount: amt,
       price: type !== "market" ? Number(price) : undefined,
       stopPrice: type === "stop" ? Number(stopPrice) : undefined,
       postOnly: type === "limit" ? postOnly : undefined,
       reduceOnly: type !== "market" ? reduceOnly : undefined,
       slPrice: slNum && slNum > 0 ? slNum : undefined,
       tpPrice: tpNum && tpNum > 0 ? tpNum : undefined,
-    });
+    };
+    setConfirmOrderOpen(true);
+  };
+
+  const executeOrder = () => {
+    if (!pendingPayloadRef.current) return;
+    setConfirmOrderOpen(false);
+    orderMutation.mutate(pendingPayloadRef.current);
   };
 
   const setPct = (p: number) => {
@@ -727,7 +737,7 @@ export default function Trade() {
               variant="ghost"
               size="sm"
               className="h-7 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
-              onClick={() => cancelAllMutation.mutate()}
+              onClick={() => setConfirmCancelAll(true)}
               disabled={cancelAllMutation.isPending}
             >
               Cancel all
@@ -1694,6 +1704,92 @@ export default function Trade() {
           )}
         </DialogContent>
       </Dialog>
+
+      {/* ── Order Confirmation Dialog ─────────────────────────────── */}
+      <Dialog open={confirmOrderOpen} onOpenChange={(o) => { if (!o) setConfirmOrderOpen(false); }}>
+        <DialogContent className="max-w-sm bg-card border border-border/80">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Confirm Order</DialogTitle>
+            <DialogDescription className="sr-only">Review your order details before placing.</DialogDescription>
+          </DialogHeader>
+          {pendingOrderRef.current && (
+            <div className="space-y-3 py-1">
+              <div className={`flex items-center justify-between rounded-lg px-3 py-2 ${pendingOrderRef.current.side === "buy" ? "bg-emerald-500/10 border border-emerald-500/20" : "bg-rose-500/10 border border-rose-500/20"}`}>
+                <span className="text-xs text-muted-foreground">Side</span>
+                <span className={`font-bold text-sm ${pendingOrderRef.current.side === "buy" ? "text-emerald-400" : "text-rose-400"}`}>
+                  {pendingOrderRef.current.side === "buy" ? "▲ Buy" : "▼ Sell"}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2 text-xs">
+                <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                  <span className="text-muted-foreground">Pair</span>
+                  <span className="font-mono font-semibold">{pendingOrderRef.current.base}/{pendingOrderRef.current.quote}</span>
+                </div>
+                <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                  <span className="text-muted-foreground">Type</span>
+                  <span className="font-semibold capitalize">{pendingOrderRef.current.orderType}</span>
+                </div>
+                <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                  <span className="text-muted-foreground">Amount</span>
+                  <span className="font-mono font-semibold">{Number(pendingOrderRef.current.amount).toFixed(6).replace(/\.?0+$/, "")} {pendingOrderRef.current.base}</span>
+                </div>
+                {pendingOrderRef.current.orderType !== "market" && pendingOrderRef.current.price && (
+                  <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                    <span className="text-muted-foreground">Price</span>
+                    <span className="font-mono font-semibold">{Number(pendingOrderRef.current.price).toLocaleString()} {pendingOrderRef.current.quote}</span>
+                  </div>
+                )}
+                {pendingOrderRef.current.orderType === "market" && lastPx > 0 && (
+                  <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                    <span className="text-muted-foreground">Est. Price</span>
+                    <span className="font-mono font-semibold">{lastPx.toLocaleString()} {pendingOrderRef.current.quote}</span>
+                  </div>
+                )}
+              </div>
+              {pendingOrderRef.current.orderType !== "market" && Number(pendingOrderRef.current.price) > 0 && Number(pendingOrderRef.current.amount) > 0 && (
+                <div className="flex items-center justify-between rounded-md bg-muted/30 px-3 py-2 text-xs">
+                  <span className="text-muted-foreground">Est. Total</span>
+                  <span className="font-mono font-semibold">{(Number(pendingOrderRef.current.amount) * Number(pendingOrderRef.current.price)).toLocaleString(undefined, { maximumFractionDigits: 2 })} {pendingOrderRef.current.quote}</span>
+                </div>
+              )}
+            </div>
+          )}
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" onClick={() => setConfirmOrderOpen(false)}>Cancel</Button>
+            <Button
+              size="sm"
+              className={pendingOrderRef.current?.side === "buy"
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-rose-600 hover:bg-rose-700 text-white"}
+              onClick={executeOrder}
+              disabled={orderMutation.isPending}
+            >
+              {orderMutation.isPending ? "Placing…" : pendingOrderRef.current?.side === "buy" ? "Confirm Buy" : "Confirm Sell"}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Cancel All Orders AlertDialog ────────────────────────── */}
+      <AlertDialog open={confirmCancelAll} onOpenChange={setConfirmCancelAll}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel all open orders?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will cancel all {pairScope === "this" ? `${base}/${quote}` : ""} open orders immediately. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep Orders</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              onClick={() => { setConfirmCancelAll(false); cancelAllMutation.mutate(); }}
+            >
+              Cancel All Orders
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

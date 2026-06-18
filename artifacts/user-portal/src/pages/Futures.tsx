@@ -51,6 +51,10 @@ import {
   DialogFooter,
 } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 
 const LAYOUT_KEY = "zebvix:futures:layout";
 const FAV_KEY = "zebvix:futures:favorites";
@@ -723,25 +727,33 @@ export default function Futures() {
     setAmount(tgtAmt > 0 ? tgtAmt.toFixed(6) : "");
   };
 
+  const futuresPendingRef = useRef<Record<string, any> | null>(null);
+  const [confirmOrderOpen, setConfirmOrderOpen] = useState(false);
+  const [confirmCancelAll, setConfirmCancelAll] = useState(false);
+  const [confirmLeverageSave, setConfirmLeverageSave] = useState(false);
+
   const handleOrder = () => {
     if (!user) { toast.error("Please log in"); return; }
     if (type === "trailing_stop") { toast.error("Trailing stop coming soon", { description: "Use a limit or market order for now." }); return; }
     if (!(amt > 0)) { toast.error("Enter a size"); return; }
     if (type === "limit" && !(Number(price) > 0)) { toast.error("Enter a price"); return; }
     if (margin > collateral + 1e-9) { toast.error("Insufficient margin"); return; }
-    orderMutation.mutate({
-      currency: base,
-      pair: quote,
-      side: apiSide,
-      type,
-      amount: amt,
+    futuresPendingRef.current = {
+      currency: base, pair: quote, side: apiSide, type, amount: amt,
       price: type === "limit" ? Number(price) : undefined,
       leverage,
       reduceOnly: reduceOnly || undefined,
       postOnly: postOnly && type === "limit" ? true : undefined,
       stopLossPrice: slEnabled && Number(slPrice) > 0 ? Number(slPrice) : undefined,
       takeProfitPrice: tpEnabled && Number(tpPrice) > 0 ? Number(tpPrice) : undefined,
-    });
+    };
+    setConfirmOrderOpen(true);
+  };
+
+  const executeFuturesOrder = () => {
+    if (!futuresPendingRef.current) return;
+    setConfirmOrderOpen(false);
+    orderMutation.mutate(futuresPendingRef.current);
   };
 
   // ─── Orderbook math ──────────────────────────
@@ -801,7 +813,7 @@ export default function Futures() {
               variant="ghost"
               size="sm"
               className="h-7 text-[11px] text-destructive hover:text-destructive hover:bg-destructive/10"
-              onClick={() => cancelAllMutation.mutate()}
+              onClick={() => setConfirmCancelAll(true)}
               disabled={cancelAllMutation.isPending}
             >
               Cancel all
@@ -1271,7 +1283,7 @@ export default function Futures() {
                       <Button
                         size="sm"
                         className="w-full h-8 text-xs"
-                        onClick={() => leverageMutation.mutate(leverage)}
+                        onClick={() => setConfirmLeverageSave(true)}
                         disabled={leverageMutation.isPending}
                       >
                         {leverageMutation.isPending ? "Saving…" : "Save as default"}
@@ -1565,6 +1577,112 @@ export default function Futures() {
         )}
       </div>
 
+
+      {/* ── Order Confirmation Dialog ─────────────────────────────── */}
+      <Dialog open={confirmOrderOpen} onOpenChange={(o) => { if (!o) setConfirmOrderOpen(false); }}>
+        <DialogContent className="max-w-sm bg-card border border-border/80">
+          <DialogHeader>
+            <DialogTitle className="text-base font-bold">Confirm Futures Order</DialogTitle>
+            <DialogDescription className="sr-only">Review your leveraged futures order before placing.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className={`flex items-center justify-between rounded-lg px-3 py-2 ${side === "long" ? "bg-emerald-500/10 border border-emerald-500/20" : "bg-rose-500/10 border border-rose-500/20"}`}>
+              <span className="text-xs text-muted-foreground">Direction</span>
+              <div className="flex items-center gap-2">
+                <span className={`font-bold text-sm ${side === "long" ? "text-emerald-400" : "text-rose-400"}`}>
+                  {side === "long" ? "▲ Long" : "▼ Short"}
+                </span>
+                <span className="text-xs font-mono bg-muted/60 px-1.5 py-0.5 rounded font-bold">{leverage}×</span>
+              </div>
+            </div>
+            <div className="grid grid-cols-2 gap-2 text-xs">
+              <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Pair</span>
+                <span className="font-mono font-semibold">{base}/{quote} PERP</span>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Order Type</span>
+                <span className="font-semibold capitalize">{type}</span>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Size</span>
+                <span className="font-mono font-semibold">{amt.toFixed(4)} {base}</span>
+              </div>
+              <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2">
+                <span className="text-muted-foreground">Margin</span>
+                <span className={`font-mono font-semibold ${margin > collateral ? "text-destructive" : ""}`}>{margin.toFixed(4)} {quote}</span>
+              </div>
+              {type === "limit" && price && (
+                <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2 col-span-2">
+                  <span className="text-muted-foreground">Limit Price</span>
+                  <span className="font-mono font-semibold">{Number(price).toLocaleString()} {quote}</span>
+                </div>
+              )}
+              {type !== "limit" && lastPx > 0 && (
+                <div className="flex flex-col gap-0.5 rounded-md bg-muted/40 px-3 py-2 col-span-2">
+                  <span className="text-muted-foreground">Est. Entry (Mark)</span>
+                  <span className="font-mono font-semibold">{lastPx.toLocaleString()} {quote}</span>
+                </div>
+              )}
+            </div>
+            <p className="text-[11px] text-amber-400/80 leading-snug px-1">
+              ⚠ Futures are leveraged products. You may lose more than your margin if the market moves against you.
+            </p>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="outline" size="sm" onClick={() => setConfirmOrderOpen(false)}>Cancel</Button>
+            <Button
+              size="sm"
+              className={side === "long"
+                ? "bg-emerald-600 hover:bg-emerald-700 text-white"
+                : "bg-rose-600 hover:bg-rose-700 text-white"}
+              onClick={executeFuturesOrder}
+              disabled={orderMutation.isPending}
+            >
+              {orderMutation.isPending ? "Placing…" : side === "long" ? `Open Long ${leverage}×` : `Open Short ${leverage}×`}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Cancel All Orders AlertDialog ────────────────────────── */}
+      <AlertDialog open={confirmCancelAll} onOpenChange={setConfirmCancelAll}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Cancel all open orders?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will cancel all {pairScope === "this" ? `${base}/${quote} PERP` : ""} open futures orders immediately. This action cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep Orders</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-destructive hover:bg-destructive/90 text-destructive-foreground"
+              onClick={() => { setConfirmCancelAll(false); cancelAllMutation.mutate(); }}
+            >
+              Cancel All Orders
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* ── Leverage Save Default AlertDialog ────────────────────── */}
+      <AlertDialog open={confirmLeverageSave} onOpenChange={setConfirmLeverageSave}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Save {leverage}× as default leverage?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This will set {leverage}× as your default leverage for {base}/{quote} PERP. Higher leverage increases your liquidation risk — trade carefully.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction onClick={() => { setConfirmLeverageSave(false); leverageMutation.mutate(leverage); }}>
+              Save {leverage}×
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       {/* ── SL/TP Edit Dialog ── */}
       <Dialog open={sltpEditPos !== null} onOpenChange={(o) => { if (!o) setSltpEditPos(null); }}>
