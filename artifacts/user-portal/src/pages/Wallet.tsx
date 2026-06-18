@@ -766,7 +766,7 @@ function AssetTable({
                       <div className="font-semibold">{r.currency}</div>
                       <div className="text-xs text-muted-foreground">
                         {tab === "ALL" && r.byType
-                          ? Object.entries(r.byType).filter(([, v]) => v > 0).map(([k, v]) => `${k}: ${fmtNum(v, 4)}`).join(" · ") || "—"
+                          ? Object.entries(r.byType).filter(([, v]) => v > 0).map(([k, v]) => `${k}: ${fmtNum(v, 5)}`).join(" · ") || "—"
                           : usdOf(r.currency) > 0
                             ? "@ " + usdOf(r.currency).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 6 }) + " USDT"
                             : "—"}

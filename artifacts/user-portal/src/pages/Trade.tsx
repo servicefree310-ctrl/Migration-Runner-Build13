@@ -910,8 +910,8 @@ export default function Trade() {
                     >
                       <div className="absolute right-0 top-0 bottom-0 bg-destructive/[0.07] pointer-events-none" style={{ width: `${cumPct}%` }} />
                       <div className="absolute right-0 top-0 bottom-0 bg-destructive/[0.14] pointer-events-none" style={{ width: `${rowPct}%` }} />
-                      <span className="relative text-destructive tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 4)}</span>
-                      <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 4)}</span>
+                      <span className="relative text-destructive tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 5)}</span>
+                      <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 5)}</span>
                       <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(totalVal, quote === "INR" ? 0 : 2)}</span>
                     </button>
                   );
@@ -924,7 +924,7 @@ export default function Trade() {
                 </span>
                 <span className="text-[10px] text-muted-foreground inline-flex items-center gap-1">
                   <ArrowUpDown className="h-3 w-3" />
-                  Spread {spread > 0 ? `${fmtNum(spread, quote === "INR" ? 2 : 4)} (${spreadPct.toFixed(3)}%)` : "—"}
+                  Spread {spread > 0 ? `${fmtNum(spread, quote === "INR" ? 2 : 5)} (${spreadPct.toFixed(3)}%)` : "—"}
                 </span>
               </div>
               {/* Bids */}
@@ -947,8 +947,8 @@ export default function Trade() {
                     >
                       <div className="absolute right-0 top-0 bottom-0 bg-success/[0.07] pointer-events-none" style={{ width: `${cumPct}%` }} />
                       <div className="absolute right-0 top-0 bottom-0 bg-success/[0.14] pointer-events-none" style={{ width: `${rowPct}%` }} />
-                      <span className="relative text-success tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 4)}</span>
-                      <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 4)}</span>
+                      <span className="relative text-success tabular-nums text-left text-[11px]">{fmtNum(px, quote === "INR" ? 2 : 5)}</span>
+                      <span className="relative text-right tabular-nums text-[11px]">{fmtNum(qty, 5)}</span>
                       <span className="relative text-right tabular-nums text-muted-foreground/70 text-[10px]">{fmtNum(cumBidVal, quote === "INR" ? 0 : 2)}</span>
                     </button>
                   );
@@ -1043,8 +1043,8 @@ export default function Trade() {
                   <>
                     {displayList.map((t, i) => (
                       <div key={i} className="grid grid-cols-3 py-[2px] px-1 hover:bg-muted/20 transition-colors rounded">
-                        <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
-                        <span className="text-right tabular-nums">{fmtNum(t.qty, 4)}</span>
+                        <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 5)}</span>
+                        <span className="text-right tabular-nums">{fmtNum(t.qty, 5)}</span>
                         <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
                       </div>
                     ))}
