@@ -21,6 +21,7 @@ import {
   Zap, RefreshCw, PiggyBank, Activity, Shield,
   Brain, Play, Pause, Plus, Minus, Settings2, CheckCircle2,
   Info, Wallet, BarChart2, Clock, Infinity, AlertCircle, Bot,
+  Sparkles, CalendarDays,
 } from "lucide-react";
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
@@ -105,6 +106,173 @@ function TradeRow({ trade }: { trade: Trade }) {
       <div className="text-[10px] text-muted-foreground shrink-0 w-[55px] text-right">
         {timeAgo(trade.closedAt)}
       </div>
+    </div>
+  );
+}
+
+/* ─── Growth Projection ──────────────────────────────────────────────────── */
+function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRatePct: number }) {
+  const [compound, setCompound] = useState(true);
+
+  const annualRatePct = dailyRatePct * 365;
+
+  // Build monthly data points for 10 years (120 months)
+  const chartData = useMemo(() => {
+    const points: { month: string; compound: number; simple: number }[] = [];
+    for (let m = 0; m <= 120; m += 6) {
+      const days = m * 30.44;
+      const cVal = balance * Math.pow(1 + dailyRatePct / 100, days);
+      const sVal = balance * (1 + (annualRatePct / 100) * (days / 365));
+      const label = m === 0 ? "Now"
+        : m < 12 ? `${m}M`
+        : m % 12 === 0 ? `${m / 12}Y`
+        : `${Math.floor(m / 12)}Y${m % 12}M`;
+      points.push({ month: label, compound: +cVal.toFixed(0), simple: +sVal.toFixed(0) });
+    }
+    return points;
+  }, [balance, dailyRatePct, annualRatePct]);
+
+  const proj1Y  = compound
+    ? balance * Math.pow(1 + dailyRatePct / 100, 365)
+    : balance * (1 + annualRatePct / 100);
+  const proj10Y = compound
+    ? balance * Math.pow(1 + dailyRatePct / 100, 3650)
+    : balance * (1 + annualRatePct / 100 * 10);
+
+  const gain1Y  = proj1Y  - balance;
+  const gain10Y = proj10Y - balance;
+  const pct1Y   = balance > 0 ? (gain1Y  / balance) * 100 : 0;
+  const pct10Y  = balance > 0 ? (gain10Y / balance) * 100 : 0;
+
+  const fmt = (n: number) => {
+    if (n >= 10_000_000) return `₹${(n / 10_000_000).toFixed(2)} Cr`;
+    if (n >= 100_000)   return `₹${(n / 100_000).toFixed(2)} L`;
+    return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: 0, maximumFractionDigits: 0 });
+  };
+
+  const noBalance = balance <= 0;
+
+  return (
+    <div className="rounded-2xl border border-amber-500/20 bg-gradient-to-br from-card/80 to-card/50 backdrop-blur p-5 space-y-5">
+      {/* Header */}
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="flex items-center gap-2">
+          <div className="w-8 h-8 rounded-xl bg-amber-500/15 flex items-center justify-center">
+            <Sparkles className="w-4 h-4 text-amber-400" />
+          </div>
+          <div>
+            <div className="text-sm font-bold text-white">Growth Projection</div>
+            <div className="text-[11px] text-muted-foreground">
+              {noBalance ? "Deposit karke dekhein kitna milega" : `${inrFmt(balance)} invested @ ${dailyRatePct.toFixed(2)}%/day`}
+            </div>
+          </div>
+        </div>
+        {/* Compound / Simple toggle */}
+        <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 p-0.5">
+          <button
+            onClick={() => setCompound(true)}
+            className={`text-[11px] font-semibold px-3 py-1 rounded-md transition-all ${compound ? "bg-amber-500 text-black" : "text-muted-foreground hover:text-white"}`}
+          >
+            Compound
+          </button>
+          <button
+            onClick={() => setCompound(false)}
+            className={`text-[11px] font-semibold px-3 py-1 rounded-md transition-all ${!compound ? "bg-sky-500/80 text-white" : "text-muted-foreground hover:text-white"}`}
+          >
+            Simple
+          </button>
+        </div>
+      </div>
+
+      {noBalance ? (
+        <div className="rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 p-6 text-center space-y-2">
+          <PiggyBank className="w-8 h-8 text-amber-400/50 mx-auto" />
+          <div className="text-sm text-muted-foreground">
+            Pehle deposit karo — phir dekhein kitna badhega!
+          </div>
+          <div className="text-[11px] text-amber-400/70">
+            Example: ₹10,000 @ {dailyRatePct.toFixed(2)}%/day → 1 saal mein{" "}
+            {fmt(10000 * Math.pow(1 + dailyRatePct / 100, 365))}
+          </div>
+        </div>
+      ) : (
+        <>
+          {/* 1Y and 10Y cards */}
+          <div className="grid grid-cols-2 gap-3">
+            {[
+              { label: "1 Year", Icon: CalendarDays, total: proj1Y, gain: gain1Y, pct: pct1Y, accent: "#f59e0b" },
+              { label: "10 Years", Icon: Sparkles,   total: proj10Y, gain: gain10Y, pct: pct10Y, accent: "#10b981" },
+            ].map(({ label, Icon, total, gain, pct, accent }) => (
+              <div
+                key={label}
+                className="rounded-xl border border-white/10 bg-white/5 p-4 space-y-2"
+              >
+                <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+                  <Icon className="w-3.5 h-3.5" style={{ color: accent }} />
+                  {label}
+                  {compound && (
+                    <Badge className="ml-auto text-[8px] px-1 py-0 border-0" style={{ background: `${accent}22`, color: accent }}>
+                      Compounding
+                    </Badge>
+                  )}
+                </div>
+                <div className="text-xl font-black text-white">{fmt(total)}</div>
+                <div className="flex items-center justify-between text-[11px]">
+                  <span style={{ color: accent }} className="font-semibold">
+                    +{fmt(gain)} earned
+                  </span>
+                  <span className="text-muted-foreground">+{pct.toFixed(0)}%</span>
+                </div>
+              </div>
+            ))}
+          </div>
+
+          {/* Growth chart */}
+          <div>
+            <div className="text-[10px] text-muted-foreground uppercase tracking-widest mb-3 font-medium">
+              10-Year Growth Curve (every 6 months)
+            </div>
+            <ResponsiveContainer width="100%" height={160}>
+              <AreaChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
+                <defs>
+                  <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
+                    <stop offset="0%" stopColor={compound ? "#f59e0b" : "#38bdf8"} stopOpacity={0.35} />
+                    <stop offset="100%" stopColor={compound ? "#f59e0b" : "#38bdf8"} stopOpacity={0} />
+                  </linearGradient>
+                </defs>
+                <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" />
+                <XAxis dataKey="month" tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false} />
+                <YAxis
+                  tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false}
+                  tickFormatter={(v) => v >= 100000 ? `${(v / 100000).toFixed(0)}L` : v >= 1000 ? `${(v / 1000).toFixed(0)}k` : String(v)}
+                />
+                <Tooltip
+                  contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
+                  formatter={(v: any, name: string) => [fmt(Number(v)), name === "compound" ? "Compound" : "Simple"]}
+                />
+                <Area
+                  type="monotone"
+                  dataKey={compound ? "compound" : "simple"}
+                  stroke={compound ? "#f59e0b" : "#38bdf8"}
+                  strokeWidth={2}
+                  fill="url(#growthGrad)"
+                  dot={false}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </div>
+
+          <div className="flex items-start gap-2 rounded-xl bg-white/5 border border-white/10 p-3">
+            <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              {compound
+                ? `Daily compounding: har din ka profit next day ke liye capital ban jata hai — isliye exponential growth hoti hai.`
+                : `Simple interest: sirf original amount par return milta hai, profit reinvest nahi hota.`}
+              {" "}Yeh projection current rate ({dailyRatePct.toFixed(2)}%/day) constant maankar hai.
+            </p>
+          </div>
+        </>
+      )}
     </div>
   );
 }
@@ -427,6 +595,12 @@ export default function AutoInvest() {
             </div>
           ))}
         </div>
+
+        {/* ── Growth Projection ── */}
+        <GrowthProjection
+          balance={acct?.balance ?? 0}
+          dailyRatePct={acct?.dailyRatePct ?? 0.75}
+        />
 
         {/* ── Main Tabs ── */}
         <Tabs defaultValue="live">
