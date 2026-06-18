@@ -9,7 +9,6 @@ export const autoInvestAccountsTable = pgTable("auto_invest_accounts", {
   totalEarned:     numeric("total_earned",  { precision: 28, scale: 8 }).notNull().default("0"),
   dailyRatePct:    numeric("daily_rate_pct",{ precision: 6,  scale: 4 }).notNull().default("0.75"),
   status:          text("status").notNull().default("active"),
-  reinvestMode:    text("reinvest_mode").notNull().default("reinvest"),
   createdAt:       timestamp("created_at",  { withTimezone: true }).notNull().defaultNow(),
   updatedAt:       timestamp("updated_at",  { withTimezone: true }).notNull().defaultNow(),
 }, t => ({
