@@ -120,21 +120,8 @@ async function runTick(): Promise<void> {
         closedAt:   now,
       });
 
-      if (acct.reinvestMode === "reinvest") {
-        // Compound: credit INR PnL back to auto-invest balance (can go negative on loss)
-        const newBal = Math.max(0, balanceInr + pnlInr);
-        await db.update(autoInvestAccountsTable).set({
-          balance:     newBal.toFixed(4),
-          totalEarned: pnlInr > 0
-            ? sql`${autoInvestAccountsTable.totalEarned} + ${pnlInr.toFixed(4)}`
-            : autoInvestAccountsTable.totalEarned,
-          // Pause account if balance drops below minimum
-          status: newBal < MIN_BALANCE_INR ? "paused" : acct.status,
-          updatedAt: now,
-        }).where(eq(autoInvestAccountsTable.id, acct.id));
-
-      } else {
-        // INR wallet mode: losses reduce auto-invest balance; profits go to INR spot wallet
+      {
+        // Profits go to INR spot wallet; losses reduce auto-invest balance
         const newBal = Math.max(0, balanceInr + pnlInr);
         await db.update(autoInvestAccountsTable).set({
           balance:     newBal.toFixed(4),

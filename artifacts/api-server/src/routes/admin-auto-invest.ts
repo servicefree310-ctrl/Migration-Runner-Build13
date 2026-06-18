@@ -114,7 +114,6 @@ router.get("/admin/auto-invest/accounts", requireAdmin, async (req, res): Promis
       totalEarned:    autoInvestAccountsTable.totalEarned,
       dailyRatePct:   autoInvestAccountsTable.dailyRatePct,
       status:         autoInvestAccountsTable.status,
-      reinvestMode:   autoInvestAccountsTable.reinvestMode,
       createdAt:      autoInvestAccountsTable.createdAt,
       updatedAt:      autoInvestAccountsTable.updatedAt,
       userName:       usersTable.name,

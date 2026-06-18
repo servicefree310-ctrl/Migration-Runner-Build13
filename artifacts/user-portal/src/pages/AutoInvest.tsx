@@ -27,7 +27,7 @@ import {
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 interface Account {
   id: number; balance: number; totalDeposited: number; totalWithdrawn: number;
-  totalEarned: number; dailyRatePct: number; status: string; reinvestMode: string;
+  totalEarned: number; dailyRatePct: number; status: string;
   createdAt: string; inrWalletBalance: number; inrRate: number;
 }
 
@@ -41,7 +41,7 @@ interface Trade {
 interface Summary {
   totalEarned: number; balance: number; pnl24h: number; trades24h: number;
   wins24h: number; losses24h: number; winRate24h: number;
-  dailyRatePct: number; reinvestMode: string; inrRate: number;
+  dailyRatePct: number; inrRate: number;
 }
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
@@ -448,12 +448,6 @@ export default function AutoInvest() {
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
 
-  const reinvestMut = useMutation({
-    mutationFn: (reinvestMode: string) => patch("/auto-invest/settings", { reinvestMode }),
-    onSuccess: () => { invalidate(); toast.success("Profit mode updated"); },
-    onError: (e: any) => toast.error(e?.message ?? "Failed"),
-  });
-
   /* ── Earnings chart ── */
   const earningsChart = useMemo(() => {
     const sorted = [...trades].sort((a, b) => new Date(a.closedAt).getTime() - new Date(b.closedAt).getTime());
@@ -783,61 +777,7 @@ export default function AutoInvest() {
           {/* ── SETTINGS ── */}
           <TabsContent value="settings" className="mt-4">
             <div className="rounded-2xl border border-border/40 bg-card/60 backdrop-blur p-5 space-y-6">
-              <div className="text-sm font-semibold text-white">Profit Mode</div>
-
-              <div className="space-y-3">
-                {[
-                  {
-                    key: "reinvest",
-                    icon: <RefreshCw className="w-4 h-4 text-amber-400" />,
-                    bg:  "bg-amber-500/15",
-                    activeBorder: "border-amber-500/50 bg-amber-500/10",
-                    title: "Reinvest (Compound)",
-                    desc:  "Profits stay in your investment wallet and compound automatically",
-                    check: "text-amber-400",
-                  },
-                  {
-                    key: "inr",
-                    icon: <span className="text-emerald-400 font-black text-sm">₹</span>,
-                    bg:  "bg-emerald-500/15",
-                    activeBorder: "border-emerald-500/50 bg-emerald-500/10",
-                    title: "Credit to INR Wallet",
-                    desc:  "Each profit is credited directly to your INR wallet in real-time",
-                    check: "text-emerald-400",
-                  },
-                ].map(opt => (
-                  <div
-                    key={opt.key}
-                    onClick={() => acct?.reinvestMode !== opt.key && reinvestMut.mutate(opt.key)}
-                    className={`flex items-center justify-between rounded-xl border p-4 cursor-pointer transition-all ${acct?.reinvestMode === opt.key ? opt.activeBorder : "border-border/40 hover:border-border/60"}`}
-                  >
-                    <div className="flex items-center gap-3">
-                      <div className={`w-9 h-9 rounded-xl ${opt.bg} flex items-center justify-center`}>
-                        {opt.icon}
-                      </div>
-                      <div>
-                        <div className={`text-sm font-semibold text-white flex items-center gap-2`}>
-                          {opt.title}
-                          {acct?.reinvestMode === opt.key && (
-                            <CheckCircle2 className={`w-4 h-4 ${opt.check}`} />
-                          )}
-                        </div>
-                        <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
-                      </div>
-                    </div>
-                  </div>
-                ))}
-
-                <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-500/5 border border-blue-500/20">
-                  <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                  <div className="text-[11px] text-muted-foreground">
-                    <span className="text-amber-400 font-semibold">Reinvest</span> grows your balance faster via compounding.
-                    {" "}<span className="text-emerald-400 font-semibold">INR Wallet</span> sends every profit directly to your spendable INR balance.
-                  </div>
-                </div>
-              </div>
-
-              <div className="pt-4 border-t border-border/40 space-y-3">
+              <div className="pt-0 border-border/40 space-y-3">
                 <div className="text-sm font-semibold text-white">Engine Status</div>
                 <div className="flex items-center justify-between rounded-xl border border-border/40 p-4">
                   <div className="flex items-center gap-3">

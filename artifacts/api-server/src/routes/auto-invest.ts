@@ -65,7 +65,6 @@ router.get("/auto-invest/account", requireAuth, async (req: any, res): Promise<v
     totalEarned:    parseFloat(acct.totalEarned),      // INR
     dailyRatePct:   parseFloat(acct.dailyRatePct),
     status:         acct.status,
-    reinvestMode:   acct.reinvestMode,
     createdAt:      acct.createdAt instanceof Date ? acct.createdAt.toISOString() : acct.createdAt,
     inrWalletBalance,   // user's INR wallet balance
     inrRate,            // for converting trade pnlUsdt → INR in UI
@@ -191,19 +190,18 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
 /* ── PATCH /auto-invest/settings ─────────────────────────────────────────── */
 router.patch("/auto-invest/settings", requireAuth, async (req: any, res): Promise<void> => {
   const userId = req.user.id;
-  const { reinvestMode, status } = req.body ?? {};
+  const { status } = req.body ?? {};
 
   const [acct] = await db.select().from(autoInvestAccountsTable)
     .where(eq(autoInvestAccountsTable.userId, userId)).limit(1);
   if (!acct) { res.status(404).json({ error: "Account not found" }); return; }
 
   const upd: Record<string, any> = { updatedAt: new Date() };
-  if (reinvestMode === "reinvest" || reinvestMode === "inr") upd.reinvestMode = reinvestMode;
   if (status === "active" || status === "paused") upd.status = status;
 
   const [updated] = await db.update(autoInvestAccountsTable).set(upd)
     .where(eq(autoInvestAccountsTable.id, acct.id)).returning();
-  res.json({ reinvestMode: updated.reinvestMode, status: updated.status });
+  res.json({ status: updated.status });
 });
 
 /* ── GET /auto-invest/trades ─────────────────────────────────────────────── */
@@ -258,7 +256,6 @@ router.get("/auto-invest/summary", requireAuth, async (req: any, res): Promise<v
     losses24h:    recent.length - wins,
     winRate24h:   recent.length > 0 ? (wins / recent.length) * 100 : 0,
     dailyRatePct: parseFloat(acct?.dailyRatePct ?? "0.75"),
-    reinvestMode: acct?.reinvestMode ?? "reinvest",
     inrRate,
   });
 });
