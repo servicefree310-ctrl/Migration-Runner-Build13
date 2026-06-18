@@ -58,12 +58,8 @@ router.get("/copy-trading/me", (req, res, next) => {
   next("router");
 });
 
-// /api/futures/orderbook → /api/admin/inmem-engine/orderbook/:symbol
-// (public read alias — no admin required for display)
-router.get("/futures/orderbook", (req, res, next) => {
-  const symbol = (req.query.pair as string ?? req.query.symbol as string ?? "BTCUSDT").toUpperCase();
-  req.url = `/admin/inmem-engine/orderbook/${symbol}`;
-  next("router");
-});
+// /api/futures/orderbook is now handled by the real futures router
+// (futures.ts GET /futures/orderbook → Go engine snapshot + pairId).
+// No alias needed here.
 
 export default router;

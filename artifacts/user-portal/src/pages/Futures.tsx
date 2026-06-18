@@ -2,11 +2,11 @@ import { useParams, useLocation, Link } from "wouter";
 import {
   useTicker,
   useTickers,
-  useOrderbook,
   useRecentTrades,
   decodeSymbol,
   encodeSymbol,
 } from "@/lib/marketSocket";
+import { useFuturesOrderbook } from "@/lib/futuresSocket";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { get, post, del, api } from "@/lib/api";
 import { useMarketCatalog } from "@/lib/marketCatalog";
@@ -280,8 +280,22 @@ export default function Futures() {
   const symbol = decodeSymbol(params.symbol || "BTC_USDT");
   const [base, quote = "USDT"] = symbol.split("/");
   const ticker = useTicker(symbol);
-  const orderbook = useOrderbook(symbol, 25);
   const trades = useRecentTrades(symbol, 30);
+
+  // ─── Futures orderbook (Go matching engine) ──────────────────────────────
+  // Fetch a REST snapshot first (gives us the numeric pairId needed for the
+  // Go WS channel futures.orderbook:{pairId}), then keep live via WS.
+  const snapshotQuery = useQuery<any>({
+    queryKey: ["futures-orderbook-snapshot", base, quote],
+    queryFn: () => get(`/futures/orderbook?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&depth=25`),
+    staleTime: Infinity,
+    refetchOnWindowFocus: false,
+  });
+  const fPairId: number | undefined = snapshotQuery.data?.pairId;
+  const fSnapshot = snapshotQuery.data
+    ? { bids: snapshotQuery.data.bids as [number, number][], asks: snapshotQuery.data.asks as [number, number][] }
+    : undefined;
+  const orderbook = useFuturesOrderbook(fPairId, fSnapshot);
   const { user } = useAuth();
   const qc = useQueryClient();
   const { favs, toggle: toggleFav } = useFavorites();

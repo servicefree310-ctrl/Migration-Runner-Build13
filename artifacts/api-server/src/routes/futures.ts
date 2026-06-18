@@ -1378,4 +1378,41 @@ r.get("/futures/positions/:id/invoice", bicryptoAuth, async (req: any, res: Resp
   });
 });
 
+// ── GET /futures/orderbook ────────────────────────────────────────────────
+// Public snapshot proxy — resolves pair→pairId, fetches Go engine snapshot,
+// returns { pairId, symbol, bids, asks } so the frontend can bootstrap the
+// futures orderbook and subscribe to Go's WS channel futures.orderbook:{pairId}.
+r.get("/futures/orderbook", async (req: any, res: Response): Promise<void> => {
+  const currency = String(req.query.currency || "BTC").toUpperCase();
+  const pairSym  = String(req.query.pair    || "USDT").toUpperCase();
+  const depth    = Math.min(100, Math.max(1, Number(req.query.depth ?? 25)));
+
+  const pair = await resolvePair(currency, pairSym);
+  if (!pair || !pair.futuresEnabled) {
+    res.status(404).json({ message: "Futures pair not found or not enabled" });
+    return;
+  }
+
+  try {
+    const ctrl = new AbortController();
+    const tid = setTimeout(() => ctrl.abort(), 3000);
+    const hdrs: Record<string, string> = {};
+    if (GO_INTERNAL_SECRET) hdrs["X-Internal-Secret"] = GO_INTERNAL_SECRET;
+    const goRes = await fetch(
+      `${GO_BASE}/internal/futures/snapshot?pairId=${pair.id}&depth=${depth}`,
+      { headers: hdrs, signal: ctrl.signal },
+    );
+    clearTimeout(tid);
+    const snap = goRes.ok ? (await goRes.json() as any) : { bids: [], asks: [] };
+    res.json({
+      pairId:  pair.id,
+      symbol:  `${currency}/${pairSym}`,
+      bids:    snap.bids ?? [],
+      asks:    snap.asks ?? [],
+    });
+  } catch {
+    res.json({ pairId: pair.id, symbol: `${currency}/${pairSym}`, bids: [], asks: [] });
+  }
+});
+
 export default r;
