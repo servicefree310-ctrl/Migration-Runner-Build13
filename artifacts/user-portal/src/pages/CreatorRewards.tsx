@@ -3,6 +3,7 @@ import { useQuery, useMutation } from "@tanstack/react-query";
 import { get, post } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { toast } from "sonner";
+import { SuccessModal, type GenericSuccess } from "@/components/SuccessModal";
 import { cn } from "@/lib/utils";
 import { Link } from "wouter";
 import {
@@ -193,6 +194,7 @@ export default function CreatorRewards() {
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [screenshotUrl, setScreenshotUrl] = useState("");
+  const [submitSuccess, setSubmitSuccess] = useState<GenericSuccess | null>(null);
 
   const { data: settings } = useQuery<ProgramSettings>({
     queryKey: ["creator-rewards-settings"],
@@ -228,7 +230,17 @@ export default function CreatorRewards() {
       ...(screenshotUrl.trim() ? { screenshotUrl: screenshotUrl.trim() } : {}),
     }),
     onSuccess: () => {
-      toast.success("Submission received! Review takes up to 48 hours.", { duration: 5000 });
+      setSubmitSuccess({
+        kind: "generic", iconKind: "paid", accentColor: "amber",
+        title: "Submission Received!",
+        subtitle: "Your video is under review. We'll verify it within 48 hours and credit your reward upon approval.",
+        rows: [
+          { label: "Platform", value: platform.charAt(0).toUpperCase() + platform.slice(1) },
+          { label: "Video URL", value: videoUrl.trim().slice(0, 40) + (videoUrl.length > 40 ? "…" : "") },
+          { label: "Status", value: "Under Review" },
+        ],
+        primaryLabel: "Got it",
+      });
       setPlatform(""); setVideoUrl(""); setTitle(""); setDescription(""); setScreenshotUrl("");
       refetch();
     },
@@ -840,6 +852,8 @@ export default function CreatorRewards() {
           </div>
         </div>
       </section>
+
+      <SuccessModal open={submitSuccess !== null} payload={submitSuccess} onClose={() => setSubmitSuccess(null)} />
     </div>
   );
 }

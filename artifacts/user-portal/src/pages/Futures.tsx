@@ -1665,6 +1665,7 @@ export default function Futures() {
       {/* ── PnL Share Card Dialog ── */}
       <Dialog open={pnlSharePos !== null} onOpenChange={(o) => { if (!o) setPnlSharePos(null); }}>
         <DialogContent className="max-w-xs p-0 overflow-hidden rounded-2xl">
+          <DialogTitle className="sr-only">Share Position PnL</DialogTitle>
           {pnlSharePos && (() => {
             const pnl: number = pnlSharePos._pnl ?? 0;
             const roe: number = pnlSharePos._roe ?? 0;

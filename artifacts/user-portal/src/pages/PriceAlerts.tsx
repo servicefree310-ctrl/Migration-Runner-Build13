@@ -9,6 +9,10 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { PageHeader } from "@/components/premium/PageHeader";
 import { PremiumStatCard } from "@/components/premium/PremiumStatCard";
 import { SectionCard } from "@/components/premium/SectionCard";
@@ -33,6 +37,7 @@ export default function PriceAlerts() {
   const [showForm, setShowForm] = useState(false);
   const [form, setForm] = useState({ symbol: "BTC", condition: "above", targetPrice: "", note: "" });
   const [genericSuccess, setGenericSuccess] = useState<GenericSuccess | null>(null);
+  const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
 
   const alertsQ = useQuery<PriceAlert[]>({
     queryKey: ["/price-alerts"],
@@ -159,21 +164,21 @@ export default function PriceAlerts() {
           {active.length > 0 && (
             <SectionCard title={`Active (${active.length})`} icon={Bell} padded={false}>
               <div className="divide-y divide-border/40">
-                {active.map(a => <AlertRow key={a.id} alert={a} onDelete={() => deleteMut.mutate(a.id)} onDisable={() => disableMut.mutate(a.id)} />)}
+                {active.map(a => <AlertRow key={a.id} alert={a} onDelete={() => setConfirmDeleteId(a.id)} onDisable={() => disableMut.mutate(a.id)} />)}
               </div>
             </SectionCard>
           )}
           {triggered.length > 0 && (
             <SectionCard title={`Triggered (${triggered.length})`} icon={TrendingUp} padded={false}>
               <div className="divide-y divide-border/40">
-                {triggered.map(a => <AlertRow key={a.id} alert={a} onDelete={() => deleteMut.mutate(a.id)} />)}
+                {triggered.map(a => <AlertRow key={a.id} alert={a} onDelete={() => setConfirmDeleteId(a.id)} />)}
               </div>
             </SectionCard>
           )}
           {disabled.length > 0 && (
             <SectionCard title={`Disabled (${disabled.length})`} icon={X} padded={false}>
               <div className="divide-y divide-border/40">
-                {disabled.map(a => <AlertRow key={a.id} alert={a} onDelete={() => deleteMut.mutate(a.id)} />)}
+                {disabled.map(a => <AlertRow key={a.id} alert={a} onDelete={() => setConfirmDeleteId(a.id)} />)}
               </div>
             </SectionCard>
           )}
@@ -238,6 +243,28 @@ export default function PriceAlerts() {
         </DialogContent>
       </Dialog>
       <SuccessModal open={genericSuccess !== null} payload={genericSuccess} onClose={() => setGenericSuccess(null)} />
+
+      <AlertDialog open={confirmDeleteId !== null} onOpenChange={(o) => { if (!o) setConfirmDeleteId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-400" /> Delete Price Alert?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This price alert will be permanently removed and you won't receive any further notifications for it.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-500 hover:bg-rose-600 text-white"
+              onClick={() => { if (confirmDeleteId !== null) deleteMut.mutate(confirmDeleteId); setConfirmDeleteId(null); }}
+            >
+              Delete Alert
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }

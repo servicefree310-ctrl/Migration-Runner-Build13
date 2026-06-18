@@ -1,4 +1,8 @@
 import { useEffect, useState } from "react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent,
+  AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { get, post, del } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -190,9 +194,15 @@ export default function Web3Page() {
     onError: (e: any) => toast.error(e?.message ?? "Failed to add wallet — please try again"),
   });
 
+  const [confirmRemoveId, setConfirmRemoveId] = useState<number | null>(null);
+
   const removeWallet = useMutation({
     mutationFn: (id: number) => del(`/web3/wallets/${id}`),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["web3-wallets"] }),
+    onSuccess: () => {
+      setConfirmRemoveId(null);
+      qc.invalidateQueries({ queryKey: ["web3-wallets"] });
+    },
+    onError: (e: any) => toast.error(e?.message ?? "Failed to remove wallet"),
   });
 
   const fromTok = tokens.find((t) => t.id === fromTokId);
@@ -398,7 +408,7 @@ export default function Web3Page() {
                         <a href={`${w.explorerUrl}/address/${w.address}`} target="_blank" rel="noopener noreferrer" className="p-1.5 rounded hover:bg-muted/40">
                           <ExternalLink className="w-3.5 h-3.5" />
                         </a>
-                        <button onClick={() => removeWallet.mutate(w.id)} className="p-1.5 rounded hover:bg-red-500/20 text-red-400" data-testid={`btn-remove-${w.id}`}>
+                        <button onClick={() => setConfirmRemoveId(w.id)} className="p-1.5 rounded hover:bg-red-500/20 text-red-400" data-testid={`btn-remove-${w.id}`}>
                           <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       </div>
@@ -511,6 +521,29 @@ export default function Web3Page() {
         </TabsContent>
       </Tabs>
       <SuccessModal open={successData !== null} payload={successData} onClose={() => setSuccessData(null)} />
+
+      <AlertDialog open={confirmRemoveId !== null} onOpenChange={(o) => { if (!o) setConfirmRemoveId(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="flex items-center gap-2">
+              <Trash2 className="h-5 w-5 text-rose-400" /> Remove Wallet?
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              This wallet address will be removed from your tracked wallets. You can always re-add it later.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              className="bg-rose-500 hover:bg-rose-600 text-white"
+              disabled={removeWallet.isPending}
+              onClick={() => { if (confirmRemoveId !== null) removeWallet.mutate(confirmRemoveId); }}
+            >
+              {removeWallet.isPending ? "Removing…" : "Remove Wallet"}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   );
 }
