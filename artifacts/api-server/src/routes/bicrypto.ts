@@ -2357,6 +2357,8 @@ r.post("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => 
   const amount = Number(body.amount ?? body.qty);
   const price = body.price != null ? Number(body.price) : undefined;
   const stopPrice = body.stopPrice != null ? Number(body.stopPrice) : undefined;
+  const slPrice = body.slPrice != null ? Number(body.slPrice) : undefined;
+  const tpPrice = body.tpPrice != null ? Number(body.tpPrice) : undefined;
   const postOnly = type === "post_only" || body.postOnly === true;
   const reduceOnly = body.reduceOnly === true;
 
@@ -2381,6 +2383,8 @@ r.post("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => 
       qty: amount,
       price,
       stopPrice,
+      slPrice,
+      tpPrice,
     });
     // Bicrypto/Flutter `OrderModel.fromJson` reads `amount` (not `qty`) and
     // `cost`; without explicit aliasing the client model decodes amount=0.

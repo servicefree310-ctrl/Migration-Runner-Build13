@@ -1,4 +1,5 @@
 import { Router, type IRouter } from "express";
+import { randomUUID } from "node:crypto";
 import { eq, and, or, desc, lt, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, ordersTable, tradesTable, pairsTable, walletsTable, coinsTable, usersTable, settingsTable, futuresOrdersTable } from "@workspace/db";
@@ -379,6 +380,63 @@ router.get("/orders/:id/fills", requireAuth, async (req, res): Promise<void> => 
  * resting open/partial limit order. Throws an Error with `.code` (HTTP status)
  * on validation failure — callers should map to HTTP responses.
  */
+/**
+ * Internal helper — insert a bracket (SL / PL) sell or buy order without full
+ * validation. Balance is locked normally unless noLock=true (SL leg).
+ */
+async function placeBracketOrder(opts: {
+  userId: number; pairId: number; pair: any;
+  side: "buy" | "sell";
+  type: "stop_market" | "limit";
+  qty: number; price?: number; stopPrice?: number;
+  ocoGroupId?: string; noLock: boolean; quoteWalletType: string;
+}): Promise<any> {
+  const { userId, pairId, pair, side, type, qty, price, stopPrice, ocoGroupId, noLock, quoteWalletType } = opts;
+  const slippage = Number(pair.marketSlippagePct ?? 0.10);
+  let effPrice: number;
+  if (type === "stop_market") {
+    const lastPx = Number(pair.lastPrice);
+    effPrice = side === "buy" ? lastPx * (1 + slippage) : lastPx * (1 - slippage);
+  } else {
+    effPrice = Number(price);
+    if (!Number.isFinite(effPrice) || effPrice <= 0) throw new Error("PL price invalid");
+  }
+
+  return db.transaction(async (tx) => {
+    if (!noLock) {
+      const fees = await getSpotFeeRates(0);
+      if (side === "buy") {
+        const lockAmt = qty * effPrice * (1 + fees.taker);
+        const w = await ensureWallet(tx, userId, pair.quoteCoinId, quoteWalletType);
+        if (Number(w.balance) < lockAmt) throw new Error("Insufficient quote balance for Take-Profit order");
+        await tx.update(walletsTable).set({
+          balance: sql`${walletsTable.balance} - ${lockAmt}`,
+          locked:  sql`${walletsTable.locked}  + ${lockAmt}`,
+          updatedAt: new Date(),
+        }).where(eq(walletsTable.id, w.id));
+      } else {
+        const w = await ensureWallet(tx, userId, pair.baseCoinId, "spot");
+        if (Number(w.balance) < qty) throw new Error("Insufficient base balance for Take-Profit order");
+        await tx.update(walletsTable).set({
+          balance: sql`${walletsTable.balance} - ${qty}`,
+          locked:  sql`${walletsTable.locked}  + ${qty}`,
+          updatedAt: new Date(),
+        }).where(eq(walletsTable.id, w.id));
+      }
+    }
+    const status = type === "stop_market" ? "pending_trigger" : "open";
+    const [o] = await tx.insert(ordersTable).values({
+      userId, pairId, side, type,
+      price: String(effPrice), qty: String(qty),
+      stopPrice: stopPrice != null ? String(stopPrice) : undefined,
+      status,
+      noLock: noLock ? 1 : 0,
+      ocoGroupId: ocoGroupId ?? null,
+    }).returning();
+    return o;
+  });
+}
+
 export async function placeSpotOrder(opts: {
   userId: number;
   vipTier: number;
@@ -388,8 +446,12 @@ export async function placeSpotOrder(opts: {
   qty: number;
   price?: number;
   stopPrice?: number;
+  /** Stop-Loss bracket price — places a stop_market order on the opposite side */
+  slPrice?: number;
+  /** Take-Profit bracket price — places a limit order on the opposite side */
+  tpPrice?: number;
 }): Promise<{ order: any; matched: number }> {
-  const { userId, vipTier, pairId, side, type, qty, price, stopPrice } = opts;
+  const { userId, vipTier, pairId, side, type, qty, price, stopPrice, slPrice, tpPrice } = opts;
   const ALL_TYPES = ["limit","market","ioc","fok","post_only","stop_limit","stop_market"];
   if (!pairId || !["buy","sell"].includes(side) || !ALL_TYPES.includes(type)) {
     const e: any = new Error("pairId, side(buy/sell), type required"); e.code = 400; throw e;
@@ -631,6 +693,54 @@ export async function placeSpotOrder(opts: {
     }
   }
 
+  // ── OCO bracket orders (SL + PL) ─────────────────────────────────────────
+  // Bracket legs are placed only when the main order filled at least partially.
+  // SL (stop_market) is placed without locking balance (noLock=1); it locks
+  // balance at trigger time after cancelling the PL leg first.
+  // PL (limit) locks the base coin normally so it sits as a resting maker.
+  // Both legs share an ocoGroupId — when either fills, the engine cancels the other.
+  const bracketFilledQty = Number(final.filledQty ?? 0);
+  if (bracketFilledQty > 1e-10 && (slPrice != null || tpPrice != null)) {
+    const bracketSide: "buy" | "sell" = side === "buy" ? "sell" : "buy";
+    const ocoGroupId = slPrice != null && tpPrice != null
+      ? randomUUID().replace(/-/g, "") : undefined;
+
+    if (slPrice != null) {
+      try {
+        const slOrder = await placeBracketOrder({
+          userId, pairId, pair, side: bracketSide, type: "stop_market",
+          qty: bracketFilledQty, stopPrice: slPrice, ocoGroupId,
+          noLock: true, quoteWalletType,
+        });
+        await rPublish(`orders.${pair.symbol}`, { action: "new", order: { id: slOrder.id, status: "pending_trigger", type: "stop_market", ocoGroupId } });
+        await rPublish(`orders.user.${userId}`, { action: "new", order: { id: slOrder.id, status: "pending_trigger", type: "stop_market", ocoGroupId } });
+      } catch (e) {
+        logger.warn({ err: e, userId, pairId }, "SL bracket order placement failed");
+      }
+    }
+
+    if (tpPrice != null) {
+      try {
+        const plOrder = await placeBracketOrder({
+          userId, pairId, pair, side: bracketSide, type: "limit",
+          qty: bracketFilledQty, price: tpPrice, ocoGroupId,
+          noLock: false, quoteWalletType,
+        });
+        const score = (plOrder.side === "buy" ? -1 : 1) * Number(plOrder.price);
+        await rZadd(`orderbook:${pair.symbol}:${plOrder.side}`, score, String(plOrder.id));
+        await rSet(`orderbook:${pair.symbol}:order:${plOrder.id}`, JSON.stringify({
+          id: plOrder.id, userId: plOrder.userId, side: plOrder.side, type: plOrder.type,
+          price: Number(plOrder.price), qty: Number(plOrder.qty), filledQty: 0,
+          status: "open", ts: Date.now(),
+        }), 86400);
+        await rPublish(`orders.${pair.symbol}`, { action: "new", order: { id: plOrder.id, status: "open", type: "limit", ocoGroupId } });
+        await rPublish(`orders.user.${userId}`, { action: "new", order: { id: plOrder.id, status: "open", type: "limit", ocoGroupId } });
+      } catch (e) {
+        logger.warn({ err: e, userId, pairId }, "PL bracket order placement failed");
+      }
+    }
+  }
+
   return { order: final, matched: matchRes.trades };
 }
 
@@ -837,30 +947,33 @@ export async function cancelSpotOrderById(userId: number, id: number): Promise<a
       if (!["open","partial","pending_trigger"].includes(o.status)) { const e: any = new Error(`Cannot cancel — status is ${o.status}`); e.code = 400; throw e; }
       const [pair] = await tx.select().from(pairsTable).where(eq(pairsTable.id, o.pairId)).limit(1);
       if (!pair) { const e: any = new Error("Pair missing"); e.code = 500; throw e; }
-      const cancelCoins = await tx.select({ id: coinsTable.id, symbol: coinsTable.symbol })
-        .from(coinsTable).where(or(eq(coinsTable.id, pair.baseCoinId), eq(coinsTable.id, pair.quoteCoinId)));
-      const cancelQuoteWt = cancelCoins.find((c: any) => c.id === pair.quoteCoinId)?.symbol === "INR" ? "inr" : "spot";
       const remainingQty = Number(o.qty) - Number(o.filledQty);
       const remainingPrice = Number(o.price);
-      if (o.side === "buy") {
-        // The lock at placement was qty * price * (1 + takerFeeRate).
-        // Refund the full per-remaining-qty slice including the fee buffer.
-        const [u] = await tx.select({ vipTier: usersTable.vipTier }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
-        const fees = await getSpotFeeRates(u?.vipTier ?? 0);
-        const release = remainingQty * remainingPrice * (1 + fees.taker);
-        const w = await ensureWallet(tx, userId, pair.quoteCoinId, cancelQuoteWt);
-        await tx.update(walletsTable).set({
-          balance: sql`${walletsTable.balance} + ${release}`,
-          locked: sql`${walletsTable.locked} - ${release}`,
-          updatedAt: new Date(),
-        }).where(eq(walletsTable.id, w.id));
-      } else {
-        const w = await ensureWallet(tx, userId, pair.baseCoinId, "spot");
-        await tx.update(walletsTable).set({
-          balance: sql`${walletsTable.balance} + ${remainingQty}`,
-          locked: sql`${walletsTable.locked} - ${remainingQty}`,
-          updatedAt: new Date(),
-        }).where(eq(walletsTable.id, w.id));
+      // noLock=1: SL bracket leg — no balance was locked at placement; skip wallet refund.
+      if (!Number(o.noLock)) {
+        const cancelCoins = await tx.select({ id: coinsTable.id, symbol: coinsTable.symbol })
+          .from(coinsTable).where(or(eq(coinsTable.id, pair.baseCoinId), eq(coinsTable.id, pair.quoteCoinId)));
+        const cancelQuoteWt = cancelCoins.find((c: any) => c.id === pair.quoteCoinId)?.symbol === "INR" ? "inr" : "spot";
+        if (o.side === "buy") {
+          // The lock at placement was qty * price * (1 + takerFeeRate).
+          // Refund the full per-remaining-qty slice including the fee buffer.
+          const [u] = await tx.select({ vipTier: usersTable.vipTier }).from(usersTable).where(eq(usersTable.id, userId)).limit(1);
+          const fees = await getSpotFeeRates(u?.vipTier ?? 0);
+          const release = remainingQty * remainingPrice * (1 + fees.taker);
+          const w = await ensureWallet(tx, userId, pair.quoteCoinId, cancelQuoteWt);
+          await tx.update(walletsTable).set({
+            balance: sql`${walletsTable.balance} + ${release}`,
+            locked: sql`${walletsTable.locked} - ${release}`,
+            updatedAt: new Date(),
+          }).where(eq(walletsTable.id, w.id));
+        } else {
+          const w = await ensureWallet(tx, userId, pair.baseCoinId, "spot");
+          await tx.update(walletsTable).set({
+            balance: sql`${walletsTable.balance} + ${remainingQty}`,
+            locked: sql`${walletsTable.locked} - ${remainingQty}`,
+            updatedAt: new Date(),
+          }).where(eq(walletsTable.id, w.id));
+        }
       }
       const newStatus = Number(o.filledQty ?? 0) > 0 ? "partial_cancelled" : "cancelled";
       const [updated] = await tx.update(ordersTable).set({ status: newStatus, updatedAt: new Date() }).where(eq(ordersTable.id, id)).returning();
@@ -902,29 +1015,32 @@ export async function adminCancelSpotOrderById(id: number): Promise<any> {
     }
     const [pair] = await tx.select().from(pairsTable).where(eq(pairsTable.id, o.pairId)).limit(1);
     if (!pair) { const e: any = new Error("Pair missing"); e.code = 500; throw e; }
-    const adminCancelCoins = await tx.select({ id: coinsTable.id, symbol: coinsTable.symbol })
-      .from(coinsTable).where(or(eq(coinsTable.id, pair.baseCoinId), eq(coinsTable.id, pair.quoteCoinId)));
-    const adminCancelQuoteWt = adminCancelCoins.find((c: any) => c.id === pair.quoteCoinId)?.symbol === "INR" ? "inr" : "spot";
-    const remainingQty = Number(o.qty) - Number(o.filledQty);
-    const remainingPrice = Number(o.price);
-    if (o.side === "buy") {
-      // Full fee-buffered refund (mirrors placement lock)
-      const [u] = await tx.select({ vipTier: usersTable.vipTier }).from(usersTable).where(eq(usersTable.id, o.userId)).limit(1);
-      const fees = await getSpotFeeRates(u?.vipTier ?? 0);
-      const release = remainingQty * remainingPrice * (1 + fees.taker);
-      const w = await ensureWallet(tx, o.userId, pair.quoteCoinId, adminCancelQuoteWt);
-      await tx.update(walletsTable).set({
-        balance: sql`${walletsTable.balance} + ${release}`,
-        locked: sql`${walletsTable.locked} - ${release}`,
-        updatedAt: new Date(),
-      }).where(eq(walletsTable.id, w.id));
-    } else {
-      const w = await ensureWallet(tx, o.userId, pair.baseCoinId, "spot");
-      await tx.update(walletsTable).set({
-        balance: sql`${walletsTable.balance} + ${remainingQty}`,
-        locked: sql`${walletsTable.locked} - ${remainingQty}`,
-        updatedAt: new Date(),
-      }).where(eq(walletsTable.id, w.id));
+    const adminRemainingQty = Number(o.qty) - Number(o.filledQty);
+    const adminRemainingPrice = Number(o.price);
+    // noLock=1: SL bracket leg — no balance was locked at placement; skip wallet refund.
+    if (!Number(o.noLock)) {
+      const adminCancelCoins = await tx.select({ id: coinsTable.id, symbol: coinsTable.symbol })
+        .from(coinsTable).where(or(eq(coinsTable.id, pair.baseCoinId), eq(coinsTable.id, pair.quoteCoinId)));
+      const adminCancelQuoteWt = adminCancelCoins.find((c: any) => c.id === pair.quoteCoinId)?.symbol === "INR" ? "inr" : "spot";
+      if (o.side === "buy") {
+        // Full fee-buffered refund (mirrors placement lock)
+        const [u] = await tx.select({ vipTier: usersTable.vipTier }).from(usersTable).where(eq(usersTable.id, o.userId)).limit(1);
+        const fees = await getSpotFeeRates(u?.vipTier ?? 0);
+        const release = adminRemainingQty * adminRemainingPrice * (1 + fees.taker);
+        const w = await ensureWallet(tx, o.userId, pair.quoteCoinId, adminCancelQuoteWt);
+        await tx.update(walletsTable).set({
+          balance: sql`${walletsTable.balance} + ${release}`,
+          locked: sql`${walletsTable.locked} - ${release}`,
+          updatedAt: new Date(),
+        }).where(eq(walletsTable.id, w.id));
+      } else {
+        const w = await ensureWallet(tx, o.userId, pair.baseCoinId, "spot");
+        await tx.update(walletsTable).set({
+          balance: sql`${walletsTable.balance} + ${adminRemainingQty}`,
+          locked: sql`${walletsTable.locked} - ${adminRemainingQty}`,
+          updatedAt: new Date(),
+        }).where(eq(walletsTable.id, w.id));
+      }
     }
     const adminNewStatus = Number(o.filledQty ?? 0) > 0 ? "partial_cancelled" : "cancelled";
     const [updated] = await tx.update(ordersTable)

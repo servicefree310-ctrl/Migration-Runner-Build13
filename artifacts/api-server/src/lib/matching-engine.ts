@@ -1,6 +1,7 @@
 import { eq, sql, and, or, desc } from "drizzle-orm";
 import { db, ordersTable, tradesTable, walletsTable, pairsTable, usersTable, walletLedgerTable, coinsTable } from "@workspace/db";
 import { logger } from "./logger";
+import { cancelOcoPartners } from "./oco";
 import { getRedis, rZadd, rZrem, rSet, rDel, rLpush, rPublish, rGet } from "./redis";
 import { getSpotFeeRates } from "../routes/fees";
 
@@ -83,6 +84,7 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
   // Cap iterations to avoid infinite loops on weird data, but keep it
   // generous so a single market or limit order can fully sweep many price
   // levels of bot/maker liquidity in one placement.
+  const finishedWithOco: Array<{ id: number; ocoGroupId: string }> = [];
   for (let iter = 0; iter < maxFills; iter++) {
     engineStats.matchesAttempted++;
     let matchExecuted = false;
@@ -495,6 +497,9 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
           ? (oldMakerFilled * oldMakerAvg + fillQty * tradePrice) / newMakerFilled
           : tradePrice;
         const makerFinished = newMakerFilled >= Number(maker.qty) - 1e-12;
+        if (makerFinished && maker.ocoGroupId) {
+          finishedWithOco.push({ id: maker.id, ocoGroupId: maker.ocoGroupId });
+        }
 
         await tx.update(ordersTable).set({
           filledQty: String(newTakerFilled),
@@ -578,7 +583,12 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
         const ps = (engineStats.perSymbol[symbol] ||= { trades: 0, volume: 0, lastTs: 0 });
         ps.trades++; ps.volume += notional; ps.lastTs = Date.now();
 
-        if (takerFinished) stop = true;
+        if (takerFinished) {
+          stop = true;
+          if (taker.ocoGroupId) {
+            finishedWithOco.push({ id: taker.id, ocoGroupId: taker.ocoGroupId });
+          }
+        }
       });
     } catch (e: any) {
       engineStats.lastError = e?.message ?? String(e);
@@ -594,6 +604,13 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
     // If we just cleaned up a stale Redis entry (staleRemoved=true) we should
     // retry so the taker can still match against the next valid price level.
     if (!matchExecuted && !staleRemoved) break;
+  }
+
+  // Cancel OCO partner legs for any order that just fully filled.
+  for (const fo of finishedWithOco) {
+    void cancelOcoPartners(fo.ocoGroupId, fo.id).catch((err) =>
+      logger.warn({ err, orderId: fo.id }, "OCO cancel failed after fill"),
+    );
   }
 
   return { trades: totalTrades, remainingQty: finalRemaining, status: finalStatus };

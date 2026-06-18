@@ -19,6 +19,12 @@ export const ordersTable = pgTable("orders", {
   isBot: integer("is_bot").notNull().default(0),
   botId: integer("bot_id"),
   stopPrice: numeric("stop_price", { precision: 28, scale: 8 }),
+  // OCO (One-Cancels-Other) bracket orders: SL + PL share the same ocoGroupId.
+  // When either fills or is cancelled, the engine cancels the other automatically.
+  ocoGroupId: text("oco_group_id"),
+  // noLock=1: order was placed without locking balance (used for SL bracket leg
+  // which shares the locked balance with the PL leg via the OCO mechanism).
+  noLock: integer("no_lock").notNull().default(0),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow().$onUpdate(() => new Date()),
 }, (t) => ({
@@ -27,6 +33,7 @@ export const ordersTable = pgTable("orders", {
   statusIdx:     index("orders_status_idx").on(t.status),
   userStatusIdx: index("orders_user_status_idx").on(t.userId, t.status),
   pairStatusIdx: index("orders_pair_status_idx").on(t.pairId, t.status),
+  ocoGroupIdx:   index("orders_oco_group_id_idx").on(t.ocoGroupId),
 }));
 
 export type Order = typeof ordersTable.$inferSelect;

@@ -295,6 +295,9 @@ export default function Trade() {
   const [pctSlider, setPctSlider] = useState<number[]>([0]);
   const [postOnly, setPostOnly] = useState(false);
   const [reduceOnly, setReduceOnly] = useState(false);
+  const [slTpEnabled, setSlTpEnabled] = useState(false);
+  const [slPrice, setSlPrice] = useState("");
+  const [tpPrice, setTpPrice] = useState("");
   const [bookAggregation, setBookAggregation] = useState<"0.01" | "0.1" | "1" | "10">("0.1");
   const [bottomTab, setBottomTab] = useState<"open" | "history">("open");
   const [pairScope, setPairScope] = useState<"this" | "all">("this");
@@ -583,6 +586,8 @@ export default function Trade() {
       setPrice("");
       setAmount("");
       setStopPrice("");
+      setSlPrice("");
+      setTpPrice("");
       setPctSlider([0]);
       qc.invalidateQueries({ queryKey: ["orders"] });
       qc.invalidateQueries({ queryKey: ["wallet"] });
@@ -621,6 +626,8 @@ export default function Trade() {
     if (type !== "market" && !(Number(price) > 0)) { toast.error("Enter a price"); return; }
     if (type === "stop" && !(Number(stopPrice) > 0)) { toast.error("Enter a stop trigger price"); return; }
     pendingOrderRef.current = { side: side as "buy" | "sell", orderType: type, base, quote, amount, price };
+    const slNum = slTpEnabled && slPrice ? Number(slPrice) : undefined;
+    const tpNum = slTpEnabled && tpPrice ? Number(tpPrice) : undefined;
     orderMutation.mutate({
       currency: base,
       pair: quote,
@@ -631,6 +638,8 @@ export default function Trade() {
       stopPrice: type === "stop" ? Number(stopPrice) : undefined,
       postOnly: type === "limit" ? postOnly : undefined,
       reduceOnly: type !== "market" ? reduceOnly : undefined,
+      slPrice: slNum && slNum > 0 ? slNum : undefined,
+      tpPrice: tpNum && tpNum > 0 ? tpNum : undefined,
     });
   };
 
@@ -1344,6 +1353,79 @@ export default function Trade() {
                 </>
               )}
             </div>
+
+            {/* ── SL / PL bracket ──────────────────────────────── */}
+            {!isSimple && (
+              <div className="rounded-xl border border-border/40 overflow-hidden">
+                <button
+                  type="button"
+                  onClick={() => setSlTpEnabled(!slTpEnabled)}
+                  className="w-full flex items-center justify-between px-3 py-2 bg-muted/15 hover:bg-muted/25 transition-colors"
+                >
+                  <span className="text-[11px] font-semibold text-muted-foreground flex items-center gap-1.5">
+                    <ShieldCheck className="h-3 w-3 text-amber-400" />
+                    Stop Loss / Take Profit
+                    {slTpEnabled && (slPrice || tpPrice) && (
+                      <span className="ml-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[9px] font-bold border border-amber-500/30">OCO</span>
+                    )}
+                  </span>
+                  <ChevronDown className={cn("h-3.5 w-3.5 text-muted-foreground transition-transform duration-200", slTpEnabled && "rotate-180")} />
+                </button>
+                {slTpEnabled && (
+                  <div className="px-3 py-2.5 space-y-2.5 bg-muted/5 border-t border-border/30">
+                    <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      Placed after your order fills. One-Cancels-Other — when SL or TP triggers, the other is auto-cancelled.
+                    </p>
+                    <div className="grid grid-cols-2 gap-2">
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-rose-400 font-semibold flex items-center gap-1">
+                          <TrendingDown className="h-2.5 w-2.5" />Stop Loss
+                        </label>
+                        <div className="relative">
+                          <Input
+                            type="number" inputMode="decimal" value={slPrice}
+                            onChange={(e) => setSlPrice(e.target.value)}
+                            placeholder="SL price"
+                            className="font-mono pr-9 h-8 text-xs bg-muted/20 border-rose-500/30 focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/20"
+                          />
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground">{quote}</span>
+                        </div>
+                      </div>
+                      <div className="space-y-1">
+                        <label className="text-[10px] text-emerald-400 font-semibold flex items-center gap-1">
+                          <TrendingUp className="h-2.5 w-2.5" />Take Profit
+                        </label>
+                        <div className="relative">
+                          <Input
+                            type="number" inputMode="decimal" value={tpPrice}
+                            onChange={(e) => setTpPrice(e.target.value)}
+                            placeholder="TP price"
+                            className="font-mono pr-9 h-8 text-xs bg-muted/20 border-emerald-500/30 focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20"
+                          />
+                          <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[9px] text-muted-foreground">{quote}</span>
+                        </div>
+                      </div>
+                    </div>
+                    {slTpEnabled && (
+                      <div className="space-y-0.5">
+                        {slPrice && Number(slPrice) > 0 && side === "buy" && Number(slPrice) >= (type !== "market" ? Number(price) || lastPx : lastPx) && (
+                          <p className="text-[9px] text-amber-400 flex items-center gap-1"><AlertTriangle className="h-2.5 w-2.5" />SL should be below entry price</p>
+                        )}
+                        {tpPrice && Number(tpPrice) > 0 && side === "buy" && Number(tpPrice) <= (type !== "market" ? Number(price) || lastPx : lastPx) && (
+                          <p className="text-[9px] text-amber-400 flex items-center gap-1"><AlertTriangle className="h-2.5 w-2.5" />TP should be above entry price</p>
+                        )}
+                        {slPrice && Number(slPrice) > 0 && side === "sell" && Number(slPrice) <= (type !== "market" ? Number(price) || lastPx : lastPx) && (
+                          <p className="text-[9px] text-amber-400 flex items-center gap-1"><AlertTriangle className="h-2.5 w-2.5" />SL should be above entry price</p>
+                        )}
+                        {tpPrice && Number(tpPrice) > 0 && side === "sell" && Number(tpPrice) >= (type !== "market" ? Number(price) || lastPx : lastPx) && (
+                          <p className="text-[9px] text-amber-400 flex items-center gap-1"><AlertTriangle className="h-2.5 w-2.5" />TP should be below entry price</p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            )}
 
             {/* ── CTA button ────────────────────────────────────── */}
             <Button
