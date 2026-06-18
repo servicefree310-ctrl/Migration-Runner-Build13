@@ -50,8 +50,9 @@ router.get("/auto-invest/account", requireAuth, async (req: any, res): Promise<v
 
   let inrWalletBalance = 0;
   if (inrCoin) {
+    // Read from the fiat "inr" wallet (bank/UPI deposits), not the spot trading wallet
     const [w] = await db.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "inr")))
       .limit(1);
     inrWalletBalance = parseFloat(w?.balance ?? "0");
   }
@@ -84,8 +85,9 @@ router.post("/auto-invest/deposit", requireAuth, async (req: any, res): Promise<
   if (!inrCoin) { res.status(500).json({ error: "INR coin not found" }); return; }
 
   await db.transaction(async tx => {
+    // Debit from fiat "inr" wallet (bank/UPI deposits)
     const [wallet] = await tx.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "inr")))
       .limit(1);
 
     if (!wallet || parseFloat(wallet.balance) < amount) {
@@ -100,7 +102,7 @@ router.post("/auto-invest/deposit", requireAuth, async (req: any, res): Promise<
       .where(eq(walletsTable.id, wallet.id));
 
     await tx.insert(walletLedgerTable).values({
-      userId, coinId: inrCoin.id, walletType: "spot",
+      userId, coinId: inrCoin.id, walletType: "inr",
       type: "transfer_out", amount: String(-amount),
       balanceBefore: balBefore, balanceAfter: balAfter,
       refId: `auto_invest_deposit_${userId}_${Date.now()}`,
@@ -152,8 +154,9 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
       updatedAt:      new Date(),
     }).where(eq(autoInvestAccountsTable.id, acct.id));
 
+    // Credit back to fiat "inr" wallet (bank/UPI wallet)
     const [wallet] = await tx.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "inr")))
       .limit(1);
 
     const balBefore = wallet?.balance ?? "0";
@@ -162,9 +165,9 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
     if (wallet) {
       await tx.update(walletsTable).set({ balance: balAfter, updatedAt: new Date() }).where(eq(walletsTable.id, wallet.id));
     } else {
-      // onConflictDoUpdate handles concurrent withdraw race creating same wallet
+      // Auto-create the inr wallet if missing (race-safe)
       await tx.insert(walletsTable)
-        .values({ userId, coinId: inrCoin.id, walletType: "spot", balance: balAfter, locked: "0" })
+        .values({ userId, coinId: inrCoin.id, walletType: "inr", balance: balAfter, locked: "0" })
         .onConflictDoUpdate({
           target: [walletsTable.userId, walletsTable.coinId, walletsTable.walletType],
           set: { balance: sql`wallets.balance + ${amount.toFixed(4)}`, updatedAt: new Date() },
@@ -172,7 +175,7 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
     }
 
     await tx.insert(walletLedgerTable).values({
-      userId, coinId: inrCoin.id, walletType: "spot",
+      userId, coinId: inrCoin.id, walletType: "inr",
       type: "transfer_in", amount: String(amount),
       balanceBefore: balBefore, balanceAfter: balAfter,
       refId: `auto_invest_withdrawal_${userId}_${Date.now()}`,

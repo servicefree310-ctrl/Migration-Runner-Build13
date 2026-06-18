@@ -149,11 +149,12 @@ async function runTick(): Promise<void> {
           const [inrCoin] = await db.select().from(coinsTable)
             .where(eq(coinsTable.symbol, "INR")).limit(1);
           if (inrCoin) {
-            const [wallet] = await db.select().from(walletsTable)
+            // Credit profits to fiat "inr" wallet (same wallet as bank/UPI deposits)
+          const [wallet] = await db.select().from(walletsTable)
               .where(and(
                 eq(walletsTable.userId, acct.userId),
                 eq(walletsTable.coinId, inrCoin.id),
-                eq(walletsTable.walletType, "spot"),
+                eq(walletsTable.walletType, "inr"),
               )).limit(1);
             if (wallet) {
               const balBefore = wallet.balance;
@@ -164,7 +165,7 @@ async function runTick(): Promise<void> {
               await db.insert(walletLedgerTable).values({
                 userId:        acct.userId,
                 coinId:        inrCoin.id,
-                walletType:    "spot",
+                walletType:    "inr",
                 type:          "ai_earning",
                 amount:        pnlInr.toFixed(4),
                 balanceBefore: String(balBefore),
