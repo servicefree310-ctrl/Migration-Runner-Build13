@@ -17,14 +17,31 @@ let pairCache = new Map<number, string>();
 
 async function loadPairCache(): Promise<void> {
   try {
-    const { db, pairsTable } = await import("@workspace/db");
-    const { eq } = await import("drizzle-orm");
+    const { db, pairsTable, coinsTable } = await import("@workspace/db");
+    const { eq, inArray } = await import("drizzle-orm");
+
+    // Fetch all futures-enabled pairs with their coin IDs.
     const rows = await db
-      .select({ id: pairsTable.id, symbol: pairsTable.symbol })
+      .select({ id: pairsTable.id, baseCoinId: pairsTable.baseCoinId, quoteCoinId: pairsTable.quoteCoinId })
       .from(pairsTable)
       .where(eq(pairsTable.futuresEnabled, true));
+
+    // Resolve coin symbols so we can build "BASE/QUOTE" format (e.g. "BTC/USDT").
+    // The frontend uses this slash-separated format for WS subscriptions.
+    const coinIds = [...new Set(rows.flatMap(r => [r.baseCoinId, r.quoteCoinId]))];
+    const coins = coinIds.length
+      ? await db.select({ id: coinsTable.id, symbol: coinsTable.symbol })
+          .from(coinsTable)
+          .where(inArray(coinsTable.id, coinIds))
+      : [];
+    const coinMap = new Map(coins.map(c => [c.id, c.symbol]));
+
     const m = new Map<number, string>();
-    for (const r of rows) m.set(r.id, r.symbol);
+    for (const r of rows) {
+      const base  = coinMap.get(r.baseCoinId);
+      const quote = coinMap.get(r.quoteCoinId);
+      if (base && quote) m.set(r.id, `${base}/${quote}`);
+    }
     pairCache = m;
   } catch (err: any) {
     logger.warn({ err: err?.message }, "[futures-bridge] pair cache load failed");
