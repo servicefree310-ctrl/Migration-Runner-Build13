@@ -172,7 +172,7 @@ function fmtCompact(n: number, prefix = ""): string {
 // ══════════════════════════════════════════════════════════════════
 // Component
 // ══════════════════════════════════════════════════════════════════
-export function PriceChart({ symbol }: { symbol: string }) {
+export function PriceChart({ symbol, mode = "spot" }: { symbol: string; mode?: "spot" | "futures" }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef   = useRef<HTMLDivElement>(null);
   const chartRef     = useRef<IChartApi | null>(null);
@@ -1070,6 +1070,16 @@ export function PriceChart({ symbol }: { symbol: string }) {
     >
       {/* ══ TOP TOOLBAR ═══════════════════════════════════════════ */}
       <div className="flex items-center gap-px px-1.5 sm:px-2 py-1 border-b overflow-x-auto shrink-0" style={{ background: "#161b22", borderColor: "rgba(255,255,255,0.06)" }}>
+
+        {/* Futures badge */}
+        {mode === "futures" && (
+          <>
+            <span className="px-1.5 py-[3px] text-[10px] font-bold rounded border mr-1 shrink-0" style={{ borderColor: "#f59e0b44", color: "#f59e0b", background: "#f59e0b11" }}>
+              PERP
+            </span>
+            <div className="h-3.5 w-px mx-0.5 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
+          </>
+        )}
 
         {/* Quick intervals */}
         <div className="flex items-center gap-px">

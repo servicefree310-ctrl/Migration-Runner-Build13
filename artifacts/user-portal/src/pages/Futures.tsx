@@ -745,7 +745,7 @@ export default function Futures() {
     <div className="flex-1 flex flex-col min-h-[calc(100vh-56px)] lg:h-[calc(100vh-56px)] bg-background">
       {/* ── Header strip ───────────────────────────────── */}
       <div className="border-b border-border bg-card/60 backdrop-blur shrink-0">
-        <div className="flex items-center px-2 sm:px-4 gap-2 sm:gap-5 h-16 overflow-x-auto">
+        <div className="flex items-center px-2 sm:px-4 gap-2 sm:gap-4 h-11 overflow-x-auto">
           <button
             type="button"
             onClick={() => toggleFav(symbol)}
@@ -763,26 +763,26 @@ export default function Futures() {
             <span className="px-3 py-1 text-[11px] font-bold rounded-sm bg-card text-foreground shadow-sm">Futures</span>
           </div>
 
-          <div className="h-10 w-px bg-border flex-shrink-0" />
+          <div className="h-6 w-px bg-border flex-shrink-0" />
 
-          <HeaderStat label="Mark Price">
-            <span className={`font-bold text-base sm:text-lg transition-colors ${
+          <HeaderStat label="Mark">
+            <span className={`font-bold text-sm transition-colors ${
               flash === "up" ? "text-success" : flash === "down" ? "text-destructive" : pct >= 0 ? "text-success" : "text-destructive"
             }`}>
               {fmtPrice(lastPx, quote)}
             </span>
           </HeaderStat>
 
-          <HeaderStat label="24h Change">
-            <span className={pct >= 0 ? "text-success" : "text-destructive"}>
+          <HeaderStat label="24h %">
+            <span className={`text-xs ${pct >= 0 ? "text-success" : "text-destructive"}`}>
               {pct >= 0 ? "+" : ""}{fmtNum(pct, 2)}%
             </span>
           </HeaderStat>
 
-          <HeaderStat label="24h High">{fmtPrice(high, quote)}</HeaderStat>
-          <HeaderStat label="24h Low">{fmtPrice(low, quote)}</HeaderStat>
-          <HeaderStat label={`24h Vol (${base})`}>{fmtCompact(vol)}</HeaderStat>
-          <HeaderStat label={`24h Vol (${quote})`}>{fmtCompact(quoteVol, quote === "INR" ? "₹" : "")}{quote !== "INR" && quote ? ` ${quote}` : ""}</HeaderStat>
+          <HeaderStat label="High">{fmtPrice(high, quote)}</HeaderStat>
+          <HeaderStat label="Low">{fmtPrice(low, quote)}</HeaderStat>
+          <HeaderStat label={`Vol(${base})`}>{fmtCompact(vol)}</HeaderStat>
+          <HeaderStat label={`Vol(${quote})`}>{fmtCompact(quoteVol, quote === "INR" ? "₹" : "")}{quote !== "INR" && quote ? ` ${quote}` : ""}</HeaderStat>
 
           {!isSimple && (
             <HeaderStat label={`Funding · ${fundingHours}h`}>
@@ -826,7 +826,7 @@ export default function Futures() {
       <div className="flex-1 flex flex-col lg:flex-row min-h-0 lg:overflow-hidden">
         {/* Orderbook + Recent Trades — LEFT column on desktop */}
         {!isSimple && (
-        <div className={`order-3 lg:order-1 w-full ${isPro ? "lg:w-72" : "lg:w-64"} flex flex-col bg-card/40 shrink-0 border-t lg:border-t-0 lg:border-r border-border h-[44vh] lg:h-auto`}>
+        <div className={`order-3 lg:order-1 w-full ${isPro ? "lg:w-72" : "lg:w-64"} flex flex-col bg-card/40 shrink-0 border-t lg:border-t-0 lg:border-r border-border h-[38vh] lg:h-auto`}>
           <div className="flex flex-row lg:flex-col h-full min-h-0">
           {/* Orderbook */}
           <div className="w-1/2 lg:w-full lg:h-1/2 flex flex-col border-r lg:border-r-0 lg:border-b border-border min-h-0">
@@ -913,12 +913,12 @@ export default function Futures() {
 
         {/* Chart + bottom panel — CENTER column on desktop */}
         <div className="flex flex-col min-w-0 order-1 lg:order-2 lg:flex-1 lg:border-r lg:border-border">
-          <div className={`h-[42vh] sm:h-[48vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[68vh]" : ""}`}>
-            <PriceChart symbol={symbol} />
+          <div className={`h-[36vh] sm:h-[44vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[65vh]" : ""}`}>
+            <PriceChart symbol={symbol} mode="futures" />
           </div>
 
           {!isSimple && (
-            <div className={`hidden lg:flex border-t border-border bg-card/60 ${isPro ? "h-60" : "h-56"} flex-col shrink-0`}>
+            <div className={`hidden lg:flex border-t border-border bg-card/60 ${isPro ? "h-52" : "h-48"} flex-col shrink-0`}>
               {bottomPanelJsx}
             </div>
           )}
@@ -1277,7 +1277,7 @@ export default function Futures() {
 
         {/* Mobile-only bottom panel (Advanced/Pro). Desktop shows it inside chart column. */}
         {!isSimple && (
-          <div className="lg:hidden order-4 border-t border-border bg-card/60 h-[60vh] flex flex-col shrink-0">
+          <div className="lg:hidden order-4 border-t border-border bg-card/60 h-[50vh] flex flex-col shrink-0">
             {bottomPanelJsx}
           </div>
         )}
