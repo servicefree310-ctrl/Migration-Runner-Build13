@@ -249,15 +249,28 @@ async function runBotForPair(bot: any, uid: number) {
     }
   }
 
-  // ── 2. Cancel wrong-side orders (price crossed mid) ────────────────────
+  // ── 2. Cancel wrong-side AND out-of-range orders ────────────────────────
+  // "Wrong-side": a BUY whose price crossed above mid, or a SELL that crossed below mid.
+  // "Out-of-range": a BUY so far below mid (or SELL so far above mid) that it can never
+  //   be reached by normal price action — these block the replenishment quota and prevent
+  //   the bot from placing fresh orders at the correct prices near mid.
+  //   Out-of-range threshold: 2× the full spread width beyond the outermost intended level.
+  const targetBuysForRange  = levelsForSide("buy",  bot.levels, momentumBps);
+  const targetSellsForRange = levelsForSide("sell", bot.levels, momentumBps);
+  // Compute spread/step inline here so we can use them before the replenishment block below.
+  const _stepFrac2   = bot.priceStepBps / 1_000_000;
+  const _halfSpread2 = (bot.spreadBps   / 2_000_000) * spreadMult;
+  const outerBuyFloor  = mid * (1 - _halfSpread2 - _stepFrac2 * targetBuysForRange  - 2 * (_halfSpread2 + _stepFrac2));
+  const outerSellCeil  = mid * (1 + _halfSpread2 + _stepFrac2 * targetSellsForRange + 2 * (_halfSpread2 + _stepFrac2));
+
   const liveBot = await db.select().from(ordersTable).where(and(
     eq(ordersTable.botId, bot.id),
     eq(ordersTable.status, "open"),
   ));
   const wrongSide = liveBot.filter(o => {
     const px = Number(o.price);
-    if (o.side === "buy")  return px >= mid;
-    if (o.side === "sell") return px <= mid;
+    if (o.side === "buy")  return px >= mid || px < outerBuyFloor;
+    if (o.side === "sell") return px <= mid || px > outerSellCeil;
     return false;
   });
   if (wrongSide.length) {
@@ -272,31 +285,12 @@ async function runBotForPair(bot: any, uid: number) {
         logger.warn({ err: e?.message, orderId: o.id }, "bot: wrong-side remove failed");
       }
     }
-    logger.info({ botId: bot.id, symbol: pair.symbol, count: wrongSide.length, mid, momentumBps }, "bot: cancelled wrong-side quotes");
+    logger.info({ botId: bot.id, symbol: pair.symbol, count: wrongSide.length, mid, momentumBps, outerBuyFloor: outerBuyFloor.toFixed(4), outerSellCeil: outerSellCeil.toFixed(4) }, "bot: cancelled wrong-side/out-of-range quotes");
   }
 
-  // ── 3. Re-match open user orders that cross the new mid ────────────────
-  if (bot.fillOnCross) {
-    const openUser = await db.select().from(ordersTable).where(and(
-      eq(ordersTable.pairId, pair.id),
-      eq(ordersTable.status, "open"),
-      eq(ordersTable.isBot, 0),
-    ));
-    for (const o of openUser) {
-      const px = Number(o.price);
-      const crosses = (o.side === "buy" && mid <= px) || (o.side === "sell" && mid >= px);
-      if (!crosses) continue;
-      try {
-        const [u] = await db.select({ vipTier: usersTable.vipTier })
-          .from(usersTable).where(eq(usersTable.id, o.userId)).limit(1);
-        await tryMatch(o.id, { takerVipTier: Number(u?.vipTier ?? 0), takerInBook: true });
-      } catch (e: any) {
-        logger.warn({ err: e?.message, orderId: o.id }, "bot: tryMatch on cross failed");
-      }
-    }
-  }
-
-  // ── 4. Replenish orderbook with momentum-scaled, depth-tapered orders ──
+  // ── 3. Replenish orderbook with momentum-scaled, depth-tapered orders ──
+  // (fillOnCross runs AFTER replenishment in step 4 so the book has fresh
+  //  bids/asks at the correct prices before we try to match user orders.)
   const existing = await db.select().from(ordersTable).where(and(
     eq(ordersTable.botId, bot.id), eq(ordersTable.status, "open"),
   ));
@@ -352,6 +346,31 @@ async function runBotForPair(bot: any, uid: number) {
         await tryMatch(o.id, { takerInBook: true });
       } catch (e: any) {
         logger.warn({ err: e?.message, orderId: o.id }, "bot: tryMatch on new quote failed");
+      }
+    }
+  }
+
+  // ── 4. Re-match open user orders that cross the new mid ─────────────────
+  // Runs AFTER replenishment so the book has fresh bids/asks at the correct
+  // prices. Previously this ran before replenishment, so it would fail when
+  // old bot orders were too far from mid and no bids existed at the user's
+  // sell price even though the market had moved above it.
+  if (bot.fillOnCross) {
+    const openUser = await db.select().from(ordersTable).where(and(
+      eq(ordersTable.pairId, pair.id),
+      eq(ordersTable.status, "open"),
+      eq(ordersTable.isBot, 0),
+    ));
+    for (const o of openUser) {
+      const px = Number(o.price);
+      const crosses = (o.side === "buy" && mid <= px) || (o.side === "sell" && mid >= px);
+      if (!crosses) continue;
+      try {
+        const [u] = await db.select({ vipTier: usersTable.vipTier })
+          .from(usersTable).where(eq(usersTable.id, o.userId)).limit(1);
+        await tryMatch(o.id, { takerVipTier: Number(u?.vipTier ?? 0), takerInBook: true });
+      } catch (e: any) {
+        logger.warn({ err: e?.message, orderId: o.id }, "bot: tryMatch on cross failed");
       }
     }
   }
