@@ -14,7 +14,7 @@
  *   - Cancels stale / wrong-side orders first, then replenishes levels.
  */
 
-import { db, futuresOrdersTable, futuresTradesTable, marketBotsTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
+import { db, futuresOrdersTable, futuresTradesTable, futuresPositionsTable, marketBotsTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
 import { asc, and, eq, inArray, or, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
@@ -311,13 +311,41 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
 
   // Bot config (spreadBps and priceStepBps are stored in sub-bps units: 1/1_000_000)
   const targetLevels   = Number(bot.levels ?? 5);
-  const baseSize       = Number(bot.orderSize ?? 0.01);
+  const rawBaseSize    = Number(bot.orderSize ?? 0.01);
   const halfSpread     = (Number(bot.spreadBps ?? 20) / 2_000_000);
   const stepFrac       = (Number(bot.priceStepBps ?? 10) / 1_000_000);
 
+  // ── Position-based volume boost ─────────────────────────────────────────────
+  // When real user positions are open in this pair, the order book should
+  // show significantly higher depth/volume so the market looks active and
+  // liquid.  Boost is proportional to total open position size.
+  const openPositions = await db
+    .select({ qty: futuresPositionsTable.qty })
+    .from(futuresPositionsTable)
+    .where(and(
+      eq(futuresPositionsTable.pairId, pairId),
+      eq(futuresPositionsTable.status, "open"),
+      sql`${futuresPositionsTable.userId} != ${userId}`, // exclude bot user
+    ));
+
+  const totalOpenQty   = openPositions.reduce((s, p) => s + Math.abs(Number(p.qty ?? 0)), 0);
+  const hasPositions   = openPositions.length > 0;
+
+  // Boost multiplier: 1× when no positions, up to 6× when large positions open.
+  // Formula: 2× base + 1× for each position-size increment above base.
+  const rawBoost   = hasPositions ? Math.max(2, 1 + totalOpenQty / Math.max(rawBaseSize, 0.0001)) : 1;
+  const sizeBoost  = Math.min(rawBoost, 6);
+  const baseSize   = rawBaseSize * sizeBoost;
+
+  // More stacked orders per level when positions exist → richer book depth.
   // Number of stacked orders to maintain at each price level.
   // Multiple orders per level create realistic depth (like a real exchange book).
-  const ORDERS_PER_LEVEL = 3;
+  const ORDERS_PER_LEVEL = hasPositions ? 5 : 3;
+
+  if (hasPositions) {
+    logger.info({ botId: bot.id, pairId, openCount: openPositions.length, totalOpenQty: totalOpenQty.toFixed(4), sizeBoost: sizeBoost.toFixed(2), ORDERS_PER_LEVEL },
+      "futures-bot: position-based volume boost active");
+  }
 
   // Helper: count existing bot orders at a given target price (within 0.05% tolerance).
   const countAtLevel = (side: "buy" | "sell", targetPx: number): number =>
