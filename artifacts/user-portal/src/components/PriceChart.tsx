@@ -451,13 +451,13 @@ export function PriceChart({ symbol }: { symbol: string }) {
     let s: ISeriesApi<SeriesType>;
     switch (kind) {
       case "line":
-        s = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
+        s = chart.addSeries(LineSeries, { color: "#2962ff", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
         break;
       case "area":
         s = chart.addSeries(AreaSeries, {
-          lineColor:   "#f59e0b",
-          topColor:    "rgba(245,158,11,0.30)",
-          bottomColor: "rgba(245,158,11,0.00)",
+          lineColor:   "#2962ff",
+          topColor:    "rgba(41,98,255,0.28)",
+          bottomColor: "rgba(41,98,255,0.00)",
           lineWidth:   2,
           priceLineVisible: false,
           lastValueVisible: false,
@@ -933,10 +933,25 @@ export function PriceChart({ symbol }: { symbol: string }) {
   function ensurePriceLine(series: ISeriesApi<SeriesType>, price: number, positive: boolean) {
     const color = positive ? "#089981" : "#f23645";
     if (priceLineRef.current) {
-      try { priceLineRef.current.applyOptions({ price, color, lineColor: color, axisLabelColor: color } as any); } catch { /* */ }
+      try {
+        priceLineRef.current.applyOptions({
+          price,
+          color,
+          axisLabelVisible: true,
+          axisLabelBackgroundColor: color,
+        } as any);
+      } catch { /* */ }
     } else {
       try {
-        priceLineRef.current = series.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: "" });
+        priceLineRef.current = series.createPriceLine({
+          price,
+          color,
+          lineWidth: 2,
+          lineStyle: LineStyle.Solid,
+          axisLabelVisible: true,
+          axisLabelBackgroundColor: color,
+          title: "",
+        } as any);
       } catch { /* */ }
     }
   }
