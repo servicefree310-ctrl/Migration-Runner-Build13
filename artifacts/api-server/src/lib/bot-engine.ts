@@ -12,16 +12,15 @@
  *           priceCeil bounds). Bot buys `amountUsd` worth at the live spot
  *           price every interval until totalCap reached.
  *
- * Important: this is a SIMULATED bot — trades are recorded in `bot_trades`
- * and per-bot PnL is updated, but no actual `orders` rows are placed (so
- * we don't need a matching engine cutover). The user-side wallet is still
- * adjusted via `bot_trades` accounting so the displayed PnL is real.
+ * Each simulated trade is recorded in `bot_trades` AND reflected in the user's
+ * real spot wallet (quote debit + base credit on BUY; base debit + quote
+ * credit on SELL) so balances and ledger history are always accurate.
  *
  * PnL, notional, and qty are ALWAYS stored in USD / base-coin units so the
  * frontend can display them consistently regardless of the quote currency.
  */
-import { db, tradingBotsTable, botTradesTable } from "@workspace/db";
-import { eq, sql } from "drizzle-orm";
+import { db, tradingBotsTable, botTradesTable, walletsTable, coinsTable, walletLedgerTable } from "@workspace/db";
+import { and, eq, sql } from "drizzle-orm";
 import { isLeader } from "./leader";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
@@ -49,6 +48,10 @@ type DcaConfig = {
   lastBuyAt?: string;
 };
 
+// ─────────────────────────────────────────────────────────────────────────────
+// Price helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
 /**
  * Returns the live price of `baseSymbol` in `quoteSymbol`.
  *   getLivePriceQuote("BTC", "INR")  → ₹7,500,000
@@ -71,6 +74,220 @@ function getLivePriceQuote(baseSymbol: string, quoteSymbol: string): number {
 function getLivePriceUsd(baseSymbol: string): number {
   return getLivePriceQuote(baseSymbol, "USDT");
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Wallet helpers
+// ─────────────────────────────────────────────────────────────────────────────
+
+/** Coin ID cache — avoids repeated DB lookups for the same symbol */
+const coinIdCache = new Map<string, number>();
+
+async function getCoinId(symbol: string): Promise<number | null> {
+  const s = symbol.toUpperCase();
+  if (coinIdCache.has(s)) return coinIdCache.get(s)!;
+  const [coin] = await db.select({ id: coinsTable.id })
+    .from(coinsTable).where(eq(coinsTable.symbol, s)).limit(1);
+  if (!coin) return null;
+  coinIdCache.set(s, coin.id);
+  return coin.id;
+}
+
+/** Returns "inr" for the INR fiat coin, "spot" for all others */
+function spotOrInr(symbol: string): string {
+  return symbol.toUpperCase() === "INR" ? "inr" : "spot";
+}
+
+/**
+ * Atomically applies wallet debit/credit for one bot trade.
+ *
+ * BUY  → debit `notionalQuote` from quote wallet, credit `qty` to base wallet.
+ * SELL → debit `qty` from base wallet, credit `notionalQuote` to quote wallet.
+ *
+ * Returns false (and logs a warning) when the user has insufficient balance.
+ * Throws on unexpected DB errors so the caller can mark bot.lastError.
+ */
+async function applyBotWalletOps(
+  userId: number,
+  baseSymbol: string,
+  quoteSymbol: string,
+  side: "buy" | "sell",
+  qty: number,
+  priceQuote: number,
+  note: string,
+): Promise<boolean> {
+  const baseCoinId  = await getCoinId(baseSymbol);
+  const quoteCoinId = await getCoinId(quoteSymbol);
+  if (!baseCoinId || !quoteCoinId) {
+    logger.warn({ userId, baseSymbol, quoteSymbol }, "bot.wallet: coin not found, skipping");
+    return false;
+  }
+
+  const baseWt      = spotOrInr(baseSymbol);
+  const quoteWt     = spotOrInr(quoteSymbol);
+  const notionalQuote = qty * priceQuote;
+
+  try {
+    await db.transaction(async (tx) => {
+      if (side === "buy") {
+        // ── Debit quote wallet ──────────────────────────────────────────────
+        const [qw] = await tx.select().from(walletsTable)
+          .where(and(
+            eq(walletsTable.userId, userId),
+            eq(walletsTable.coinId, quoteCoinId),
+            eq(walletsTable.walletType, quoteWt),
+          ))
+          .for("update").limit(1);
+
+        const quoteAvail = qw ? (Number(qw.balance) - Number(qw.locked ?? 0)) : 0;
+        if (quoteAvail < notionalQuote) {
+          throw Object.assign(new Error("insufficient_balance"), { isInsuf: true });
+        }
+
+        await tx.update(walletsTable)
+          .set({
+            balance: sql`${walletsTable.balance} - ${String(notionalQuote)}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(walletsTable.id, qw!.id));
+
+        const qBalBefore = Number(qw!.balance);
+        const qBalAfter  = qBalBefore - notionalQuote;
+
+        // ── Credit base wallet ──────────────────────────────────────────────
+        const [bwExist] = await tx.select().from(walletsTable)
+          .where(and(
+            eq(walletsTable.userId, userId),
+            eq(walletsTable.coinId, baseCoinId),
+            eq(walletsTable.walletType, baseWt),
+          ))
+          .for("update").limit(1);
+
+        let bBalBefore = 0;
+        if (bwExist) {
+          bBalBefore = Number(bwExist.balance);
+          await tx.update(walletsTable)
+            .set({
+              balance: sql`${walletsTable.balance} + ${String(qty)}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(walletsTable.id, bwExist.id));
+        } else {
+          await tx.insert(walletsTable).values({
+            userId, coinId: baseCoinId, walletType: baseWt,
+            balance: String(qty), locked: "0",
+          });
+        }
+
+        // ── Ledger entries ─────────────────────────────────────────────────
+        await tx.insert(walletLedgerTable).values([
+          {
+            userId, coinId: quoteCoinId, walletType: quoteWt,
+            type: "trade_buy" as const,
+            amount: String(-notionalQuote),
+            balanceBefore: String(qBalBefore),
+            balanceAfter:  String(qBalAfter),
+            refType: "bot_trade", refId: String(userId),
+            note,
+          },
+          {
+            userId, coinId: baseCoinId, walletType: baseWt,
+            type: "trade_buy" as const,
+            amount: String(qty),
+            balanceBefore: String(bBalBefore),
+            balanceAfter:  String(bBalBefore + qty),
+            refType: "bot_trade", refId: String(userId),
+            note,
+          },
+        ]);
+      } else {
+        // ── Debit base wallet ───────────────────────────────────────────────
+        const [bw] = await tx.select().from(walletsTable)
+          .where(and(
+            eq(walletsTable.userId, userId),
+            eq(walletsTable.coinId, baseCoinId),
+            eq(walletsTable.walletType, baseWt),
+          ))
+          .for("update").limit(1);
+
+        const baseAvail = bw ? (Number(bw.balance) - Number(bw.locked ?? 0)) : 0;
+        if (baseAvail < qty) {
+          throw Object.assign(new Error("insufficient_balance"), { isInsuf: true });
+        }
+
+        await tx.update(walletsTable)
+          .set({
+            balance: sql`${walletsTable.balance} - ${String(qty)}`,
+            updatedAt: new Date(),
+          })
+          .where(eq(walletsTable.id, bw!.id));
+
+        const bBalBefore = Number(bw!.balance);
+        const bBalAfter  = bBalBefore - qty;
+
+        // ── Credit quote wallet ─────────────────────────────────────────────
+        const [qwExist] = await tx.select().from(walletsTable)
+          .where(and(
+            eq(walletsTable.userId, userId),
+            eq(walletsTable.coinId, quoteCoinId),
+            eq(walletsTable.walletType, quoteWt),
+          ))
+          .for("update").limit(1);
+
+        let qBalBefore = 0;
+        if (qwExist) {
+          qBalBefore = Number(qwExist.balance);
+          await tx.update(walletsTable)
+            .set({
+              balance: sql`${walletsTable.balance} + ${String(notionalQuote)}`,
+              updatedAt: new Date(),
+            })
+            .where(eq(walletsTable.id, qwExist.id));
+        } else {
+          await tx.insert(walletsTable).values({
+            userId, coinId: quoteCoinId, walletType: quoteWt,
+            balance: String(notionalQuote), locked: "0",
+          });
+        }
+
+        // ── Ledger entries ─────────────────────────────────────────────────
+        await tx.insert(walletLedgerTable).values([
+          {
+            userId, coinId: baseCoinId, walletType: baseWt,
+            type: "trade_sell" as const,
+            amount: String(-qty),
+            balanceBefore: String(bBalBefore),
+            balanceAfter:  String(bBalAfter),
+            refType: "bot_trade", refId: String(userId),
+            note,
+          },
+          {
+            userId, coinId: quoteCoinId, walletType: quoteWt,
+            type: "trade_sell" as const,
+            amount: String(notionalQuote),
+            balanceBefore: String(qBalBefore),
+            balanceAfter:  String(qBalBefore + notionalQuote),
+            refType: "bot_trade", refId: String(userId),
+            note,
+          },
+        ]);
+      }
+    });
+    return true;
+  } catch (err: any) {
+    if (err?.isInsuf) {
+      logger.warn(
+        { userId, baseSymbol, quoteSymbol, side, qty, notionalQuote },
+        "bot.wallet: insufficient balance, skipping trade",
+      );
+      return false;
+    }
+    throw err;
+  }
+}
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Grid strategy
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
   const cfg = bot.config as unknown as GridConfig;
@@ -97,6 +314,14 @@ async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<v
   // BUY trigger: price dropped >= step below lastBuy (or we've never bought)
   if (!lastBuy || priceQuote <= lastBuy - step) {
     const qty = perGridUsd / priceUsd;  // USD / (USD/base) = base units ✓
+
+    // Debit quote wallet, credit base wallet — skip if insufficient balance
+    const ok = await applyBotWalletOps(
+      bot.userId, base, quoteSymbol, "buy", qty, priceQuote,
+      `Bot "${bot.name}" grid buy ${base}/${quoteSymbol} @ ${priceQuote}`,
+    );
+    if (!ok) return;
+
     await db.insert(botTradesTable).values({
       botId: bot.id, userId: bot.userId, side: "buy",
       price: String(priceUsd), qty: String(qty), notional: String(perGridUsd),
@@ -118,6 +343,14 @@ async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<v
       : (lastBuy / (priceQuote > 0 ? priceQuote : 1)) * priceUsd;
     const qty    = perGridUsd / (lastBuyUsd > 0 ? lastBuyUsd : priceUsd);  // base units ✓
     const pnlUsd = (priceUsd - lastBuyUsd) * qty;                          // USD PnL ✓
+
+    // Debit base wallet, credit quote wallet — skip if insufficient balance
+    const ok = await applyBotWalletOps(
+      bot.userId, base, quoteSymbol, "sell", qty, priceQuote,
+      `Bot "${bot.name}" grid sell ${base}/${quoteSymbol} @ ${priceQuote}`,
+    );
+    if (!ok) return;
+
     await db.insert(botTradesTable).values({
       botId: bot.id, userId: bot.userId, side: "sell",
       price: String(priceUsd), qty: String(qty), notional: String(qty * priceUsd),
@@ -132,6 +365,10 @@ async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<v
     }).where(eq(tradingBotsTable.id, bot.id));
   }
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// DCA strategy
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
   const cfg = bot.config as unknown as DcaConfig;
@@ -172,6 +409,14 @@ async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<vo
   if (!priceUsd) return;
 
   const qty = buyAmount / priceUsd;  // USD / (USD/base) = base units ✓
+
+  // Debit quote wallet, credit base wallet — skip if insufficient balance
+  const ok = await applyBotWalletOps(
+    bot.userId, base, quoteSymbol, "buy", qty, priceQuote,
+    `Bot "${bot.name}" DCA buy ${base}/${quoteSymbol} @ ${priceQuote}`,
+  );
+  if (!ok) return;
+
   await db.insert(botTradesTable).values({
     botId: bot.id, userId: bot.userId, side: "buy",
     price: String(priceUsd), qty: String(qty), notional: String(buyAmount),
@@ -184,6 +429,10 @@ async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<vo
     config: { ...cfg, spentUsd: spent + buyAmount, lastBuyAt: new Date().toISOString() } as unknown as Record<string, unknown>,
   }).where(eq(tradingBotsTable.id, bot.id));
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Unrealised PnL recompute
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function recomputeUnrealizedPnl(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
   // All stored prices/notionals are in USD (fixed in runGridTick / runDcaTick)
@@ -204,6 +453,10 @@ async function recomputeUnrealizedPnl(bot: typeof tradingBotsTable.$inferSelect)
   await db.update(tradingBotsTable).set({ unrealizedPnlUsd: String(upnl) })
     .where(eq(tradingBotsTable.id, bot.id));
 }
+
+// ─────────────────────────────────────────────────────────────────────────────
+// Engine tick
+// ─────────────────────────────────────────────────────────────────────────────
 
 async function tick(): Promise<void> {
   if (!isLeader()) return;
