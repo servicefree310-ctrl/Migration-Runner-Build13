@@ -1718,7 +1718,10 @@ function ClosePositionModal({
   const entry      = Number(p.entryPrice ?? p.openPrice ?? 0);
   const lev        = Number(p.leverage ?? 1);
   const marginAmt  = Number(p.margin ?? (entry * size) / Math.max(lev, 1));
-  const curPnl     = Number(p.unrealisedPnl ?? p.unrealizedPnl ?? p.pnl ?? ((markPx - entry) * size * (isLong ? 1 : -1)));
+  // Use live markPx prop (WebSocket) for real-time PnL — don't use stale server field
+  const curPnl     = (entry > 0 && markPx > 0)
+    ? (markPx - entry) * size * (isLong ? 1 : -1)
+    : Number(p.unrealisedPnl ?? p.unrealizedPnl ?? 0);
   const curRoe     = marginAmt > 0 ? (curPnl / marginAmt) * 100 : 0;
   const closeSide  = isLong ? "Sell" : "Buy";
   const quote      = String(p.symbol ?? "").split("/")[1] ?? "USDT";
@@ -2104,11 +2107,15 @@ function PositionsTable({
           const isLong = sideStr === "long";
           const entry = Number(p.entryPrice ?? p.openPrice ?? 0);
           const size = Number(p.amount ?? p.size ?? p.qty ?? 0);
-          const markPx = Number(p.markPrice ?? mark);
+          // Prefer live WebSocket price over stale server-computed markPrice
+          const markPx = mark > 0 ? mark : Number(p.markPrice ?? 0);
           const lev = Number(p.leverage ?? 1);
           const marginAmt = Number(p.margin ?? (entry * size) / Math.max(lev, 1));
           const liq = Number(p.liquidationPrice ?? 0);
-          const pnl = Number(p.unrealisedPnl ?? p.unrealizedPnl ?? p.pnl ?? ((markPx - entry) * size * (isLong ? 1 : -1)));
+          // Always compute PnL from live mark price so it updates in real-time
+          const pnl = (entry > 0 && markPx > 0)
+            ? (markPx - entry) * size * (isLong ? 1 : -1)
+            : Number(p.unrealisedPnl ?? p.unrealizedPnl ?? 0);
           const roe = marginAmt > 0 ? (pnl / marginAmt) * 100 : 0;
           const sym = String(p.symbol ?? `${p.currency || ""}/${p.pair || ""}`);
 
