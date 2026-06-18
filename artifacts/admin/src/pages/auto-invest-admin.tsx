@@ -238,7 +238,7 @@ export default function AutoInvestAdminPage() {
   const [localSettings, setLocalSettings] = useState<Partial<Settings>>({});
   const merged: Settings = {
     enabled:         localSettings.enabled         ?? settings?.enabled         ?? true,
-    minDepositInr:   localSettings.minDepositInr   ?? settings?.minDepositInr   ?? 5000,
+    minDepositInr:   localSettings.minDepositInr   ?? settings?.minDepositInr   ?? 100,
     dailyRateMin:    localSettings.dailyRateMin    ?? settings?.dailyRateMin    ?? 0.5,
     dailyRateMax:    localSettings.dailyRateMax    ?? settings?.dailyRateMax    ?? 1.0,
     tickIntervalMin: localSettings.tickIntervalMin ?? settings?.tickIntervalMin ?? 3,
@@ -402,7 +402,7 @@ export default function AutoInvestAdminPage() {
                 </Label>
                 <div className="flex items-center gap-3">
                   <Slider
-                    min={1000} max={50000} step={500}
+                    min={100} max={50000} step={100}
                     value={[merged.minDepositInr]}
                     onValueChange={([v]) => setLocalSettings(s => ({ ...s, minDepositInr: v }))}
                     className="flex-1"

@@ -110,7 +110,7 @@ function TradeRow({ trade }: { trade: Trade }) {
 }
 
 /* ─── Deposit / Withdraw Dialog ──────────────────────────────────────────── */
-const MIN_DEPOSIT = 5000;
+const MIN_DEPOSIT = 100;
 
 function FundsDialog({ open, mode, account, onClose, onDone }: {
   open: boolean; mode: "deposit" | "withdraw";

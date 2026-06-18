@@ -40,7 +40,7 @@ async function setSetting(key: string, value: string) {
 router.get("/admin/auto-invest/settings", requireAdmin, async (_req, res): Promise<void> => {
   const [enabled, minDeposit, rateMin, rateMax, tickMin] = await Promise.all([
     getSetting("auto_invest_enabled",           "true"),
-    getSetting("auto_invest_min_deposit_inr",   "5000"),
+    getSetting("auto_invest_min_deposit_inr",   "100"),
     getSetting("auto_invest_daily_rate_min",    "0.5"),
     getSetting("auto_invest_daily_rate_max",    "1.0"),
     getSetting("auto_invest_tick_interval_min", "3"),
