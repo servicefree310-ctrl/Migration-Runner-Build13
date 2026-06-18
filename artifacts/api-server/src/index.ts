@@ -5,6 +5,7 @@ import { WebSocketServer } from "ws";
 // that constructor calls SCRIPT LOAD on the redis client, so the client must
 // already be connected. Keeping a static `import` here would crash boot.
 import { logger } from "./lib/logger";
+import { incWsClients, decWsClients } from "./lib/ws-state";
 import { startPriceService, getCache, subscribe, getInrRate } from "./lib/price-service";
 import { startBotService } from "./lib/bot-service";
 import { startFuturesBotService } from "./lib/futures-bot-service";
@@ -481,8 +482,9 @@ wss.on("connection", (ws, req: any) => {
     }
   });
 
-  ws.on("close", () => { unsub(); unsubFuturesBridge(); });
-  ws.on("error", () => { unsub(); unsubFuturesBridge(); });
+  incWsClients();
+  ws.on("close", () => { decWsClients(); unsub(); unsubFuturesBridge(); });
+  ws.on("error", () => { decWsClients(); unsub(); unsubFuturesBridge(); });
 });
 
 // Bootstrap order matters for multi-server safety:

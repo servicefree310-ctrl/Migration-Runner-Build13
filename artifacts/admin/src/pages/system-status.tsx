@@ -1,4 +1,4 @@
-import { useQuery, useMutation } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { get, post } from "@/lib/api";
 import { PageHeader } from "@/components/premium/PageHeader";
 import { SectionCard } from "@/components/premium/SectionCard";
@@ -7,7 +7,7 @@ import { StatusPill } from "@/components/premium/StatusPill";
 import {
   Server, Database, Wifi, Clock, Cpu, RefreshCw, HardDrive, Activity,
   CheckCircle2, XCircle, AlertCircle, Layers, Zap, MemoryStick,
-  GitBranch, Timer, Shield, Power, Terminal, BookOpen,
+  GitBranch, Timer, Shield, Power, Terminal, Radio, Users,
 } from "lucide-react";
 import {
   AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer,
@@ -16,17 +16,34 @@ import {
 import { useMemo, useRef, useState, useEffect } from "react";
 import { toast } from "sonner";
 
+interface FuturesEngine {
+  status: string;
+  engine: string;
+  latencyMs?: number;
+  matchesAttempted?: number;
+  tradesExecuted?: number;
+  ordersPlaced?: number;
+  ordersCancelled?: number;
+  ordersSeeded?: number;
+}
+
 interface SystemStatus {
   timestamp: string;
   services: {
-    database:  { status: string; latencyMs?: number; version?: string };
-    redis:     { status: string; latencyMs?: number; connectedClients?: number; usedMemoryHuman?: string; version?: string };
-    goService: { status: string; latencyMs?: number; books?: number; port?: string };
-    process:   {
+    database:      { status: string; latencyMs?: number; version?: string };
+    redis:         { status: string; latencyMs?: number; connectedClients?: number; usedMemoryHuman?: string; version?: string };
+    futuresEngine: FuturesEngine;
+    process: {
       status: string; uptimeSecs: number; uptimeHuman: string;
       memMb: number; pid: number; nodeVersion: string;
       heapUsedMb?: number; heapTotalMb?: number;
+      env?: string;
     };
+  };
+  meta?: {
+    instanceId?: string;
+    isLeader?: boolean;
+    wsClients?: number;
   };
 }
 
@@ -46,11 +63,15 @@ function fmtUptime(secs: number) {
   return `${m}m ${secs % 60}s`;
 }
 
+function fmtNum(n?: number) {
+  if (n == null) return "—";
+  return n >= 1_000_000 ? `${(n / 1_000_000).toFixed(2)}M` : n >= 1_000 ? `${(n / 1_000).toFixed(1)}K` : String(n);
+}
+
 export default function SystemStatus() {
   const [memHistory, setMemHistory] = useState<{ t: string; mem: number; heap: number }[]>([]);
   const [confirmRestart, setConfirmRestart] = useState(false);
   const [restarting, setRestarting] = useState(false);
-  const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const statusQ = useQuery<SystemStatus>({
     queryKey: ["admin-system-status"],
@@ -60,6 +81,7 @@ export default function SystemStatus() {
   });
 
   const s = statusQ.data?.services;
+  const meta = statusQ.data?.meta;
 
   useEffect(() => {
     if (!s?.process) return;
@@ -75,18 +97,17 @@ export default function SystemStatus() {
     return Math.round((s.process.heapUsedMb / s.process.heapTotalMb) * 100);
   }, [s?.process]);
 
-  const dbOk    = s?.database?.status === "ok";
-  const redisOk = s?.redis?.status === "ok";
-  const procOk  = s?.process?.status === "ok";
-  const goOk    = s?.goService?.status === "ok";
-  const allOk   = dbOk && redisOk && procOk;
+  const dbOk      = s?.database?.status === "ok";
+  const redisOk   = s?.redis?.status === "ok";
+  const procOk    = s?.process?.status === "ok";
+  const futuresOk = s?.futuresEngine?.status === "ok";
+  const allOk     = dbOk && redisOk && procOk && futuresOk;
 
   async function handleRestart() {
     setRestarting(true);
     try {
       await post("/admin/restart", {});
       toast.success("Restart initiated — server will be back in ~5 seconds");
-      // Wait 6s then re-poll
       setTimeout(() => {
         statusQ.refetch();
         setRestarting(false);
@@ -104,7 +125,7 @@ export default function SystemStatus() {
       <PageHeader
         eyebrow="Infrastructure"
         title="System Status"
-        description="Live health monitoring — database, Redis cache, Go matching engine, and API process."
+        description="Live health monitoring — database, Redis cache, futures matching engine, and API process."
         actions={
           <div className="flex items-center gap-2 flex-wrap">
             {statusQ.data && (
@@ -172,11 +193,11 @@ export default function SystemStatus() {
           hint={s?.process.heapUsedMb ? `Heap: ${s.process.heapUsedMb?.toFixed(0)} / ${s.process.heapTotalMb?.toFixed(0)} MB` : "Resident set size"}
         />
         <PremiumStatCard
-          title="Process ID"
-          value={s ? String(s.process.pid) : "—"}
-          icon={GitBranch}
+          title="WS Connections"
+          value={meta?.wsClients != null ? String(meta.wsClients) : "—"}
+          icon={Radio}
           loading={statusQ.isLoading}
-          hint="Current Node.js PID"
+          hint="Live WebSocket clients connected"
         />
         <PremiumStatCard
           title="Heap Usage"
@@ -205,7 +226,7 @@ export default function SystemStatus() {
         <ServiceCard
           icon={Wifi}
           label="Redis"
-          sub={s?.redis?.version ? `v${s.redis.version} · Embedded in-process` : "Pub/Sub · Rate Limiting · Leader Election"}
+          sub={s?.redis?.version ? `v${s.redis.version} · In-process cache` : "Pub/Sub · Cache · Leader Election"}
           status={s?.redis?.status ?? "unknown"}
           ok={redisOk}
           loading={statusQ.isLoading}
@@ -217,15 +238,15 @@ export default function SystemStatus() {
         />
         <ServiceCard
           icon={Terminal}
-          label="Go Matching Engine"
-          sub={`Futures order book · Port ${s?.goService?.port ?? "8090"}`}
-          status={s?.goService?.status ?? "unknown"}
-          ok={goOk}
+          label="Futures Engine"
+          sub="Redis-based order matching · In-process"
+          status={s?.futuresEngine?.status ?? "unknown"}
+          ok={futuresOk}
           loading={statusQ.isLoading}
           metrics={[
-            { label: "Latency", value: s?.goService?.latencyMs != null ? `${s.goService.latencyMs}ms` : "—" },
-            { label: "Order Books", value: s?.goService?.books != null ? String(s.goService.books) : "—" },
-            { label: "Port", value: s?.goService?.port ?? "8090" },
+            { label: "Trades executed", value: fmtNum(s?.futuresEngine?.tradesExecuted) },
+            { label: "Orders placed",   value: fmtNum(s?.futuresEngine?.ordersPlaced) },
+            { label: "Engine",          value: s?.futuresEngine?.engine ?? "redis" },
           ]}
         />
         <ServiceCard
@@ -236,9 +257,9 @@ export default function SystemStatus() {
           ok={procOk}
           loading={statusQ.isLoading}
           metrics={[
-            { label: "PID", value: s?.process?.pid != null ? String(s.process.pid) : "—" },
-            { label: "Uptime", value: s ? fmtUptime(s.process.uptimeSecs) : "—" },
-            { label: "RSS", value: s?.process?.memMb != null ? `${s.process.memMb} MB` : "—" },
+            { label: "PID",     value: s?.process?.pid != null ? String(s.process.pid) : "—" },
+            { label: "Uptime",  value: s ? fmtUptime(s.process.uptimeSecs) : "—" },
+            { label: "RSS",     value: s?.process?.memMb != null ? `${s.process.memMb} MB` : "—" },
           ]}
         />
       </div>
@@ -302,10 +323,14 @@ export default function SystemStatus() {
                 </ResponsiveContainer>
               </div>
               <div className="space-y-3 flex-1">
-                <MetricRow label="Heap Used" value={`${s.process.heapUsedMb.toFixed(1)} MB`} />
+                <MetricRow label="Heap Used"  value={`${s.process.heapUsedMb.toFixed(1)} MB`} />
                 <MetricRow label="Heap Total" value={`${s.process.heapTotalMb.toFixed(1)} MB`} />
-                <MetricRow label="RSS" value={`${s.process.memMb} MB`} />
-                <MetricRow label="Status" value={heapPct > 80 ? "High" : heapPct > 60 ? "Moderate" : "Healthy"} valueClass={heapPct > 80 ? "text-rose-400" : heapPct > 60 ? "text-amber-400" : "text-emerald-400"} />
+                <MetricRow label="RSS"        value={`${s.process.memMb} MB`} />
+                <MetricRow
+                  label="Status"
+                  value={heapPct > 80 ? "High" : heapPct > 60 ? "Moderate" : "Healthy"}
+                  valueClass={heapPct > 80 ? "text-rose-400" : heapPct > 60 ? "text-amber-400" : "text-emerald-400"}
+                />
               </div>
             </div>
           </SectionCard>
@@ -313,16 +338,18 @@ export default function SystemStatus() {
           <SectionCard title="Runtime Info" icon={Layers} description="Process and environment details">
             <div className="grid grid-cols-2 gap-3">
               {[
-                { label: "Node.js version", value: s.process.nodeVersion, icon: <GitBranch className="w-4 h-4 text-emerald-400" /> },
-                { label: "Process ID", value: `PID ${s.process.pid}`, icon: <Cpu className="w-4 h-4 text-blue-400" /> },
-                { label: "Uptime", value: fmtUptime(s.process.uptimeSecs), icon: <Clock className="w-4 h-4 text-amber-400" /> },
-                { label: "Environment", value: process.env.NODE_ENV ?? "production", icon: <Shield className="w-4 h-4 text-purple-400" /> },
+                { label: "Node.js version", value: s.process.nodeVersion,                     icon: <GitBranch className="w-4 h-4 text-emerald-400" /> },
+                { label: "Process ID",      value: `PID ${s.process.pid}`,                    icon: <Cpu       className="w-4 h-4 text-blue-400" /> },
+                { label: "Uptime",          value: fmtUptime(s.process.uptimeSecs),            icon: <Clock     className="w-4 h-4 text-amber-400" /> },
+                { label: "Environment",     value: s.process.env ?? "production",              icon: <Shield    className="w-4 h-4 text-purple-400" /> },
+                { label: "Instance ID",     value: meta?.instanceId ? meta.instanceId.slice(0,8)+"…" : "—", icon: <Layers className="w-4 h-4 text-sky-400" /> },
+                { label: "Leader",          value: meta?.isLeader != null ? (meta.isLeader ? "Yes" : "No") : "—", icon: <Zap className="w-4 h-4 text-yellow-400" /> },
               ].map(item => (
                 <div key={item.label} className="flex items-center gap-2.5 p-3 rounded-lg border border-border bg-muted/20">
                   {item.icon}
                   <div>
                     <div className="text-[10px] text-muted-foreground">{item.label}</div>
-                    <div className="text-sm font-semibold">{item.value}</div>
+                    <div className="text-sm font-semibold truncate max-w-[100px]" title={item.value}>{item.value}</div>
                   </div>
                 </div>
               ))}
@@ -331,7 +358,7 @@ export default function SystemStatus() {
         </div>
       )}
 
-      {/* ─── Diagnostics + Go service detail ───────────────────────────── */}
+      {/* ─── Diagnostics + Futures engine detail ───────────────────────── */}
       {statusQ.data && (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
           <SectionCard
@@ -341,16 +368,53 @@ export default function SystemStatus() {
           >
             <div className="space-y-2">
               {[
-                { label: "PostgreSQL connectivity", ok: dbOk, detail: dbOk ? `PostgreSQL ${s?.database?.version ?? ""} responding normally` : "Database connection failed" },
-                { label: "Redis connectivity", ok: redisOk, detail: redisOk ? `Redis v${s?.redis?.version ?? "?"} pub/sub operational` : "Redis connection failed" },
-                { label: "Go matching engine", ok: goOk, detail: goOk ? `Engine online · ${s?.goService?.books ?? 0} order books active` : `Engine offline (port ${s?.goService?.port ?? "8090"})` },
-                { label: "API process health", ok: procOk, detail: procOk ? `PID ${s?.process?.pid} running · uptime ${fmtUptime(s?.process?.uptimeSecs ?? 0)}` : "Process health check failed" },
-                { label: "Heap utilization", ok: heapPct < 80, detail: heapPct < 80 ? `${heapPct}% heap used — within normal range` : `${heapPct}% heap used — consider restarting` },
+                {
+                  label: "PostgreSQL connectivity",
+                  ok: dbOk,
+                  detail: dbOk
+                    ? `PostgreSQL ${s?.database?.version ?? ""} responding normally`
+                    : "Database connection failed",
+                },
+                {
+                  label: "Redis connectivity",
+                  ok: redisOk,
+                  detail: redisOk
+                    ? `Redis v${s?.redis?.version ?? "?"} pub/sub operational`
+                    : "Redis connection failed",
+                },
+                {
+                  label: "Futures matching engine",
+                  ok: futuresOk,
+                  detail: futuresOk
+                    ? `Redis engine online · ${fmtNum(s?.futuresEngine?.tradesExecuted)} trades executed`
+                    : "Futures engine offline",
+                },
+                {
+                  label: "API process health",
+                  ok: procOk,
+                  detail: procOk
+                    ? `PID ${s?.process?.pid} running · uptime ${fmtUptime(s?.process?.uptimeSecs ?? 0)}`
+                    : "Process health check failed",
+                },
+                {
+                  label: "Heap utilization",
+                  ok: heapPct < 80,
+                  detail: heapPct < 80
+                    ? `${heapPct}% heap used — within normal range`
+                    : `${heapPct}% heap used — consider restarting`,
+                },
+                {
+                  label: "Leader election",
+                  ok: meta?.isLeader != null,
+                  detail: meta?.isLeader != null
+                    ? (meta.isLeader ? "This instance holds the leader lock" : "Follower instance — leader on another node")
+                    : "Leader status unknown",
+                },
               ].map(check => (
                 <div key={check.label} className="flex items-center gap-3 p-3 rounded-lg border border-border bg-card/50">
                   {check.ok
                     ? <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
-                    : <XCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    : <XCircle      className="w-4 h-4 text-rose-400 shrink-0" />
                   }
                   <div className="flex-1 min-w-0">
                     <div className="text-sm font-medium">{check.label}</div>
@@ -365,26 +429,30 @@ export default function SystemStatus() {
           </SectionCard>
 
           <SectionCard
-            title="Go Matching Engine"
+            title="Futures Matching Engine"
             icon={Terminal}
-            description="Futures order book — high-performance Go service"
+            description="Redis-based in-process order matching · high-throughput futures"
           >
             <div className="space-y-3">
-              <div className={`flex items-center gap-3 p-4 rounded-xl border ${goOk ? "border-emerald-500/30 bg-emerald-500/5" : "border-rose-500/30 bg-rose-500/5"}`}>
-                <div className={`w-3 h-3 rounded-full ${goOk ? "bg-emerald-400" : "bg-rose-400"} ${goOk ? "animate-pulse" : ""}`} />
+              <div className={`flex items-center gap-3 p-4 rounded-xl border ${futuresOk ? "border-emerald-500/30 bg-emerald-500/5" : "border-rose-500/30 bg-rose-500/5"}`}>
+                <div className={`w-3 h-3 rounded-full ${futuresOk ? "bg-emerald-400" : "bg-rose-400"} ${futuresOk ? "animate-pulse" : ""}`} />
                 <div>
-                  <div className="font-semibold text-sm">{goOk ? "Engine Online" : "Engine Offline"}</div>
+                  <div className="font-semibold text-sm">{futuresOk ? "Engine Online" : "Engine Offline"}</div>
                   <div className="text-xs text-muted-foreground">
-                    {goOk ? `${s?.goService?.books ?? 0} order books · ${s?.goService?.latencyMs}ms` : `Not reachable on port ${s?.goService?.port ?? "8090"}`}
+                    {futuresOk
+                      ? `Redis engine · ${fmtNum(s?.futuresEngine?.tradesExecuted)} trades · ${fmtNum(s?.futuresEngine?.ordersPlaced)} orders placed`
+                      : "Futures engine not responding"}
                   </div>
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-2 text-sm">
                 {[
-                  { label: "Status", value: s?.goService?.status ?? "unknown" },
-                  { label: "Latency", value: s?.goService?.latencyMs != null ? `${s.goService.latencyMs}ms` : "—" },
-                  { label: "Active Books", value: s?.goService?.books != null ? String(s.goService.books) : "—" },
-                  { label: "Port", value: s?.goService?.port ?? "8090" },
+                  { label: "Status",            value: s?.futuresEngine?.status ?? "unknown" },
+                  { label: "Engine type",        value: s?.futuresEngine?.engine ?? "redis" },
+                  { label: "Trades executed",    value: fmtNum(s?.futuresEngine?.tradesExecuted) },
+                  { label: "Orders placed",      value: fmtNum(s?.futuresEngine?.ordersPlaced) },
+                  { label: "Orders cancelled",   value: fmtNum(s?.futuresEngine?.ordersCancelled) },
+                  { label: "Match attempts",     value: fmtNum(s?.futuresEngine?.matchesAttempted) },
                 ].map(m => (
                   <div key={m.label} className="flex justify-between p-2.5 rounded-lg border border-border bg-muted/20">
                     <span className="text-muted-foreground text-xs">{m.label}</span>
@@ -392,14 +460,35 @@ export default function SystemStatus() {
                   </div>
                 ))}
               </div>
-              {!goOk && (
-                <div className="text-xs text-muted-foreground p-3 rounded-lg bg-muted/30 border border-border leading-relaxed">
-                  <strong>To start:</strong> Run the Go service workflow or compile with <code className="font-mono bg-muted px-1 rounded">go build</code> inside <code className="font-mono bg-muted px-1 rounded">artifacts/go-service/</code>. The service binds to <code className="font-mono bg-muted px-1 rounded">127.0.0.1:8090</code>.
-                </div>
-              )}
             </div>
           </SectionCard>
         </div>
+      )}
+
+      {/* ─── WebSocket stats ───────────────────────────────────────────── */}
+      {statusQ.data && (
+        <SectionCard
+          title="Live WebSocket Connections"
+          icon={Radio}
+          description="Real-time stream clients — tickers, order books, OHLCV, trades"
+        >
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+            {[
+              { label: "Connected clients", value: meta?.wsClients != null ? String(meta.wsClients) : "—", icon: <Users  size={16} className="text-sky-400" /> },
+              { label: "Instance ID",       value: meta?.instanceId ? meta.instanceId.slice(0,12)+"…" : "—", icon: <Server size={16} className="text-purple-400" /> },
+              { label: "Leader instance",   value: meta?.isLeader != null ? (meta.isLeader ? "This node" : "Other node") : "—", icon: <Zap size={16} className="text-yellow-400" /> },
+              { label: "Stream paths",      value: "/ws, /stream, /api/ws/*", icon: <Radio size={16} className="text-emerald-400" /> },
+            ].map(m => (
+              <div key={m.label} className="flex items-center gap-3 p-4 rounded-xl border border-border bg-card/50">
+                {m.icon}
+                <div>
+                  <div className="text-[10px] text-muted-foreground">{m.label}</div>
+                  <div className="text-sm font-semibold font-mono truncate max-w-[140px]" title={m.value}>{m.value}</div>
+                </div>
+              </div>
+            ))}
+          </div>
+        </SectionCard>
       )}
     </div>
   );

@@ -13,6 +13,8 @@ import { eq, and, desc, sql, ilike, or } from "drizzle-orm";
 import { requireRole } from "../middlewares/auth";
 import { isRedisReady, getRedis } from "../lib/redis";
 import { logAdminAction } from "../lib/audit";
+import { isLeader, getInstanceId } from "../lib/leader";
+import { getWsClientCount } from "../lib/ws-state";
 
 const router: IRouter = Router();
 const adminAuth = requireRole("admin", "superadmin");
@@ -92,7 +94,13 @@ router.get("/admin/system-status", adminAuth, async (req: any, res): Promise<voi
         heapTotalMb:  Math.round(mem.heapTotal / 1024 / 1024 * 10) / 10,
         pid:          process.pid,
         nodeVersion:  process.version,
+        env:          process.env["NODE_ENV"] ?? "production",
       },
+    },
+    meta: {
+      instanceId: getInstanceId(),
+      isLeader:   isLeader(),
+      wsClients:  getWsClientCount(),
     },
   });
 });
