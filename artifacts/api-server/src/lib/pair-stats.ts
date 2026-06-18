@@ -1,4 +1,4 @@
-import { db, pairsTable, tradesTable, coinsTable } from "@workspace/db";
+import { db, pairsTable, tradesTable, futuresTradesTable, coinsTable } from "@workspace/db";
 import { sql, eq } from "drizzle-orm";
 import { logger } from "./logger";
 
@@ -35,6 +35,7 @@ export async function recomputePairStats(): Promise<void> {
   for (const p of pairs) {
     if (p.statsOverride) continue;
     try {
+      // Spot trades aggregation
       const [agg] = await db
         .select({
           high: sql<string>`COALESCE(MAX(${tradesTable.price})::text, '0')`,
@@ -48,22 +49,81 @@ export async function recomputePairStats(): Promise<void> {
         .from(tradesTable)
         .where(sql`${tradesTable.pairId} = ${p.id} AND ${tradesTable.createdAt} >= ${since}`);
 
-      const first = Number(agg?.firstPrice ?? "0");
-      const last = Number(agg?.lastPrice ?? "0");
-      const change = first > 0 ? ((last - first) / first) * 100 : 0;
+      // Futures trades aggregation (for futures-enabled pairs)
+      let ftAgg: { high: string; low: string; vol: string; quoteVol: string; cnt: number; firstPrice: string; lastPrice: string } | null = null;
+      if (p.futuresEnabled) {
+        const [fa] = await db
+          .select({
+            high: sql<string>`COALESCE(MAX(${futuresTradesTable.price})::text, '0')`,
+            low: sql<string>`COALESCE(MIN(${futuresTradesTable.price})::text, '0')`,
+            vol: sql<string>`COALESCE(SUM(${futuresTradesTable.qty})::text, '0')`,
+            quoteVol: sql<string>`COALESCE(SUM(${futuresTradesTable.qty} * ${futuresTradesTable.price})::text, '0')`,
+            cnt: sql<number>`COUNT(*)::int`,
+            firstPrice: sql<string>`COALESCE((array_agg(${futuresTradesTable.price} ORDER BY ${futuresTradesTable.createdAt} ASC))[1]::text, '0')`,
+            lastPrice: sql<string>`COALESCE((array_agg(${futuresTradesTable.price} ORDER BY ${futuresTradesTable.createdAt} DESC))[1]::text, '0')`,
+          })
+          .from(futuresTradesTable)
+          .where(sql`${futuresTradesTable.pairId} = ${p.id} AND ${futuresTradesTable.createdAt} >= ${since}`);
+        if (fa) ftAgg = fa;
+      }
 
-      const cnt = Number(agg?.cnt ?? 0);
+      // Merge spot + futures aggregates
+      const spotCnt = Number(agg?.cnt ?? 0);
+      const ftCnt = Number(ftAgg?.cnt ?? 0);
+      const totalCnt = spotCnt + ftCnt;
+
+      // Combined high/low/vol/quoteVol
+      const spotHigh = Number(agg?.high ?? 0);
+      const spotLow = Number(agg?.low ?? 0);
+      const ftHigh = Number(ftAgg?.high ?? 0);
+      const ftLow = Number(ftAgg?.low ?? 0);
+      const combinedHigh = (spotHigh > 0 && ftHigh > 0) ? Math.max(spotHigh, ftHigh) : Math.max(spotHigh, ftHigh);
+      const combinedLow = (spotLow > 0 && ftLow > 0) ? Math.min(spotLow, ftLow) : Math.max(spotLow, ftLow);
+      const combinedVol = (Number(agg?.vol ?? 0) + Number(ftAgg?.vol ?? 0)).toFixed(8);
+      const combinedQVol = (Number(agg?.quoteVol ?? 0) + Number(ftAgg?.quoteVol ?? 0)).toFixed(8);
+
+      // lastPrice: prefer whichever source had the most recent trade
+      // (use futures last if futures has data for a futures-enabled pair, otherwise spot)
+      let combinedFirst = Number(agg?.firstPrice ?? 0);
+      let combinedLast = Number(agg?.lastPrice ?? 0);
+      if (ftCnt > 0) {
+        if (spotCnt === 0) {
+          combinedFirst = Number(ftAgg!.firstPrice);
+          combinedLast = Number(ftAgg!.lastPrice);
+        } else {
+          // Both have data — use spot first for open, futures last for close
+          // (both share the same price as the underlying is the same market)
+          combinedLast = Number(ftAgg!.lastPrice);
+        }
+      }
+
+      // Merge into the original `agg` shape expected by the code below
+      const mergedAgg = {
+        high: combinedHigh.toFixed(8),
+        low: combinedLow > 0 ? combinedLow.toFixed(8) : "0",
+        vol: combinedVol,
+        quoteVol: combinedQVol,
+        cnt: totalCnt,
+        firstPrice: combinedFirst > 0 ? combinedFirst.toFixed(8) : "0",
+        lastPrice: combinedLast > 0 ? combinedLast.toFixed(8) : "0",
+      };
+
+      // Use mergedAgg (spot + futures combined) for all downstream consumers
+      const first = Number(mergedAgg.firstPrice);
+      const last  = Number(mergedAgg.lastPrice);
+      const change = first > 0 ? ((last - first) / first) * 100 : 0;
+      const cnt = mergedAgg.cnt;
+
       // Use raw SQL update so we don't depend on Drizzle's column-name
       // mapping (which has previously dropped volume_24h silently when
-      // routed through .set({ volume24h })). Stats include bot fills —
-      // bot trades land in tradesTable identically to user trades, so
-      // volume/quote-volume/24h-change naturally reflect them.
+      // routed through .set({ volume24h })). Stats include bot fills and
+      // futures fills — all trade sources land in the merged aggregate.
       if (cnt > 0) {
-        const high = agg?.high ?? "0";
-        const low = agg?.low ?? "0";
-        const vol = agg?.vol ?? "0";
-        const qvol = agg?.quoteVol ?? "0";
-        const chg = change.toFixed(4);
+        const high = mergedAgg.high;
+        const low  = mergedAgg.low;
+        const vol  = mergedAgg.vol;
+        const qvol = mergedAgg.quoteVol;
+        const chg  = change.toFixed(4);
         if (last > 0) {
           await db.execute(sql`
             UPDATE pairs SET trades_24h = ${cnt},
@@ -93,12 +153,12 @@ export async function recomputePairStats(): Promise<void> {
           symbol: display,
           pairId: p.id,
           trades24h: cnt,
-          baseVolume: cnt > 0 ? Number(agg?.vol ?? 0) : 0,
-          quoteVolume: cnt > 0 ? Number(agg?.quoteVol ?? 0) : 0,
-          change24h: cnt > 0 ? change : 0,
-          high24h: cnt > 0 ? Number(agg?.high ?? 0) : 0,
-          low24h: cnt > 0 ? Number(agg?.low ?? 0) : 0,
-          lastPrice: cnt > 0 && last > 0 ? last : Number(p.lastPrice ?? 0),
+          baseVolume:  cnt > 0 ? Number(mergedAgg.vol)      : 0,
+          quoteVolume: cnt > 0 ? Number(mergedAgg.quoteVol) : 0,
+          change24h:   cnt > 0 ? change : 0,
+          high24h:     cnt > 0 ? Number(mergedAgg.high) : 0,
+          low24h:      cnt > 0 ? Number(mergedAgg.low)  : 0,
+          lastPrice:   cnt > 0 && last > 0 ? last : Number(p.lastPrice ?? 0),
           ts: Date.now(),
         });
       }

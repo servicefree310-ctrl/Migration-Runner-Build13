@@ -2175,6 +2175,8 @@ export async function buildChart(symbol: string, interval: string, limit: number
   if (pairRow) {
     try {
       const sinceTs = new Date(firstBucket);
+
+      // Spot fills — always query (spot pairs only have these)
       const rows = await db
         .select({
           createdAt: tradesTable.createdAt,
@@ -2185,13 +2187,27 @@ export async function buildChart(symbol: string, interval: string, limit: number
         .where(and(eq(tradesTable.pairId, pairRow.id), gt(tradesTable.createdAt, sinceTs))!)
         .orderBy(tradesTable.createdAt)
         .limit(5000);
-      let convert = 1;
-      // Pair prices are stored in the pair's quote currency (e.g. SOLINR -> INR).
-      // If caller asked for a different quote (rare), don't try to convert — just
-      // serve the pair's native quote since pairs are unique by exact symbol here.
       for (const row of rows) {
         const ts = (row.createdAt as Date).getTime();
-        addSample(ts, Number(row.price) * convert, Number(row.qty));
+        addSample(ts, Number(row.price), Number(row.qty));
+      }
+
+      // Futures fills — query when this pair has futures trading enabled
+      if (pairRow.futuresEnabled) {
+        const ftRows = await db
+          .select({
+            createdAt: futuresTradesTable.createdAt,
+            price:     futuresTradesTable.price,
+            qty:       futuresTradesTable.qty,
+          })
+          .from(futuresTradesTable)
+          .where(and(eq(futuresTradesTable.pairId, pairRow.id), gt(futuresTradesTable.createdAt, sinceTs))!)
+          .orderBy(futuresTradesTable.createdAt)
+          .limit(5000);
+        for (const row of ftRows) {
+          const ts = (row.createdAt as Date).getTime();
+          addSample(ts, Number(row.price), Number(row.qty));
+        }
       }
     } catch {}
   }

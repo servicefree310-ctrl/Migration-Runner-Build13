@@ -98,7 +98,9 @@ async function findPairId(base: string, quote: 'USDT' | 'INR'): Promise<number |
 
 async function fetchDbCandles(pairId: number, intervalSecs: number, limit: number): Promise<Kline[]> {
   const sinceSecs = Math.floor(Date.now() / 1000) - intervalSecs * limit;
-  // Bucket trades by floor(epoch / intervalSecs) and aggregate OHLCV per bucket
+  // UNION spot trades + futures trades so both spot and futures pairs produce real candles.
+  // For spot-only pairs futures_trades returns 0 rows (safe). For futures pairs,
+  // spot trades returns 0 rows and futures_trades provides the real fills.
   const rows = await db.execute(sql`
     WITH bucketed AS (
       SELECT
@@ -107,6 +109,15 @@ async function fetchDbCandles(pairId: number, intervalSecs: number, limit: numbe
         qty::float8 AS qty,
         created_at
       FROM trades
+      WHERE pair_id = ${pairId}
+        AND created_at >= to_timestamp(${sinceSecs})
+      UNION ALL
+      SELECT
+        (FLOOR(EXTRACT(EPOCH FROM created_at) / ${intervalSecs})::bigint * ${intervalSecs} * 1000)::bigint AS ts,
+        price::float8 AS price,
+        qty::float8 AS qty,
+        created_at
+      FROM futures_trades
       WHERE pair_id = ${pairId}
         AND created_at >= to_timestamp(${sinceSecs})
     )
