@@ -366,6 +366,9 @@ export function useRecentTrades(symbol?: string, max = 50) {
 
 export function useOhlcv(symbol?: string, interval = "1h") {
   const [candles, setCandles] = useState<Candle[]>([]);
+  // Reset immediately on symbol/interval change so stale candles from the
+  // previous pair never get applied to the new pair's chart.
+  useEffect(() => { setCandles([]); }, [symbol, interval]);
   useEffect(() => {
     if (!symbol || !marketSocket) return;
     return marketSocket.subscribe({ type: "ohlcv", symbol, interval }, setCandles);

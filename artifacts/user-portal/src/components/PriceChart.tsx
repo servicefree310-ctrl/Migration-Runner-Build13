@@ -36,7 +36,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { get } from "@/lib/api";
-import { useOhlcv, useRecentTrades, type Candle } from "@/lib/marketSocket";
+import { useOhlcv, type Candle } from "@/lib/marketSocket";
 import { rsi, macd, bollinger, ema as calcEma, vwap as calcVwap, stochastic } from "@/lib/indicators";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -226,7 +226,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const [isRefreshing, setIsRefreshing] = useState(false);
 
   const liveCandles  = useOhlcv(symbol, interval);
-  const liveTrades   = useRecentTrades(symbol, 5);  // for price line — actual trades only
   const quote = useMemo(() => symbol.split("/")[1] || "USDT", [symbol]);
   const base  = useMemo(() => symbol.split("/")[0] || symbol,  [symbol]);
 
@@ -769,6 +768,9 @@ export function PriceChart({ symbol }: { symbol: string }) {
         // Update raw candles ref
         const last = candlesRef.current[candlesRef.current.length - 1];
         if (last && last.time === c.time) {
+          // Only overwrite if the new data has a different close (avoids stale WS
+          // clobbering fresh REST seed data with the identical timestamp).
+          if (c.close === last.close && c.high === last.high && c.low === last.low) continue;
           candlesRef.current[candlesRef.current.length - 1] = c;
         } else if (!last || c.time > last.time) {
           candlesRef.current.push(c);
