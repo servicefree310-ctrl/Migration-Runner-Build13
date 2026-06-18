@@ -7,6 +7,7 @@ import { WebSocketServer } from "ws";
 import { logger } from "./lib/logger";
 import { startPriceService, getCache, subscribe, getInrRate } from "./lib/price-service";
 import { startBotService } from "./lib/bot-service";
+import { startFuturesBotService } from "./lib/futures-bot-service";
 import { startDepositSweeper } from "./lib/deposit-sweeper";
 import { startWithdrawalWatcher } from "./lib/withdrawal-watcher";
 import { startAutoWithdrawScheduler } from "./lib/auto-withdraw-scheduler";
@@ -398,6 +399,7 @@ async function bootstrap() {
     startPriceService(1000);
     startPriceHistory();
     startBotService(3000);
+    startFuturesBotService(8000);
     startDepositSweeper(30000);
     startWithdrawalWatcher();
     startAutoWithdrawScheduler(60000);

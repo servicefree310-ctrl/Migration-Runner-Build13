@@ -2,3 +2,4 @@
 - [Spot matching engine fixes](spot-engine-fixes.md) — IOC/FOK/post_only/stop_limit/stop_market added; maxFills 500; min-notional guard; takerInBook; per-pair slippage column
 - [OCO bracket orders (SL/TP)](oco-bracket-orders.md) — design decisions for Stop-Loss + Take-Profit OCO implementation on spot orders.
 - [Futures WS Bridge](futures-ws-bridge.md) — Go engine stays; Node API bridges Go WS to market socket so frontend uses only 1 WS connection.
+- [Futures Bot & Go Port Bug](futures-bot-goport.md) — GO_BASE in routes/futures.ts had wrong default port (8090→23004); futures-bot-service.ts created for synthetic liquidity.

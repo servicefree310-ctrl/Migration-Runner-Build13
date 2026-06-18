@@ -71,7 +71,7 @@ async function bicryptoAuth(req: Request, res: Response, next: NextFunction) {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
-const GO_BASE = process.env.GO_SERVICE_URL || "http://127.0.0.1:8090";
+const GO_BASE = process.env.GO_SERVICE_URL || "http://127.0.0.1:23004";
 const GO_INTERNAL_SECRET = process.env.INTERNAL_SECRET;
 
 async function goRpc(path: string, body: any, timeoutMs = 5000): Promise<any> {
