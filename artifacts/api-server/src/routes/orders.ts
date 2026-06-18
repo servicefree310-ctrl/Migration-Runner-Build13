@@ -180,7 +180,18 @@ router.get("/orders", requireAuth, async (req, res): Promise<void> => {
     .limit(pageLimit);
 
   // ── Futures orders ───────────────────────────────────────────────────────
+  // Mirror the spot status filter so closed futures orders don't bleed into
+  // the "Open Orders" panel (futures statuses are uppercase: OPEN/PARTIAL/FILLED/CANCELLED).
   const futConds = [eq(futuresOrdersTable.userId, userId), eq(futuresOrdersTable.isBot, 0)] as any[];
+  if (statusQ !== "all") {
+    if (statusQ === "open") {
+      futConds.push(or(eq(futuresOrdersTable.status, "OPEN"), eq(futuresOrdersTable.status, "PARTIAL"))!);
+    } else if (statusQ === "filled") {
+      futConds.push(eq(futuresOrdersTable.status, "FILLED"));
+    } else if (statusQ === "cancelled") {
+      futConds.push(or(eq(futuresOrdersTable.status, "CANCELLED"), eq(futuresOrdersTable.status, "REJECTED"))!);
+    }
+  }
   if (cursorId) futConds.push(lt(futuresOrdersTable.id, cursorId));
   const futRows = await db.select().from(futuresOrdersTable)
     .where(and(...futConds))
@@ -307,7 +318,8 @@ router.get("/orders/:id/fills", requireAuth, async (req, res): Promise<void> => 
   let baseSym = "";
   let quoteSym = "";
   if (pair) {
-    const cs = await db.select().from(coinsTable);
+    const cs = await db.select({ id: coinsTable.id, symbol: coinsTable.symbol })
+      .from(coinsTable).where(inArray(coinsTable.id, [pair.baseCoinId, pair.quoteCoinId]));
     baseSym = cs.find(c => c.id === pair.baseCoinId)?.symbol ?? "";
     quoteSym = cs.find(c => c.id === pair.quoteCoinId)?.symbol ?? "";
   }
@@ -390,8 +402,9 @@ async function placeBracketOrder(opts: {
   type: "stop_market" | "limit";
   qty: number; price?: number; stopPrice?: number;
   ocoGroupId?: string; noLock: boolean; quoteWalletType: string;
+  vipTier?: number;
 }): Promise<any> {
-  const { userId, pairId, pair, side, type, qty, price, stopPrice, ocoGroupId, noLock, quoteWalletType } = opts;
+  const { userId, pairId, pair, side, type, qty, price, stopPrice, ocoGroupId, noLock, quoteWalletType, vipTier } = opts;
   const slippage = Number(pair.marketSlippagePct ?? 0.10);
   let effPrice: number;
   if (type === "stop_market") {
@@ -404,7 +417,7 @@ async function placeBracketOrder(opts: {
 
   return db.transaction(async (tx) => {
     if (!noLock) {
-      const fees = await getSpotFeeRates(0);
+      const fees = await getSpotFeeRates(vipTier ?? 0);
       if (side === "buy") {
         const lockAmt = qty * effPrice * (1 + fees.taker);
         const w = await ensureWallet(tx, userId, pair.quoteCoinId, quoteWalletType);
@@ -622,7 +635,7 @@ export async function placeSpotOrder(opts: {
             updatedAt: new Date(),
           }).where(eq(walletsTable.id, w.id));
         }
-        const newStatus = Number(final.filledQty ?? 0) > 0 ? "partial" : "cancelled";
+        const newStatus = Number(final.filledQty ?? 0) > 0 ? "partial_cancelled" : "cancelled";
         const [u] = await tx.update(ordersTable).set({
           status: newStatus,
           updatedAt: new Date(),
@@ -710,7 +723,7 @@ export async function placeSpotOrder(opts: {
         const slOrder = await placeBracketOrder({
           userId, pairId, pair, side: bracketSide, type: "stop_market",
           qty: bracketFilledQty, stopPrice: slPrice, ocoGroupId,
-          noLock: true, quoteWalletType,
+          noLock: true, quoteWalletType, vipTier,
         });
         await rPublish(`orders.${pair.symbol}`, { action: "new", order: { id: slOrder.id, status: "pending_trigger", type: "stop_market", ocoGroupId } });
         await rPublish(`orders.user.${userId}`, { action: "new", order: { id: slOrder.id, status: "pending_trigger", type: "stop_market", ocoGroupId } });
@@ -724,7 +737,7 @@ export async function placeSpotOrder(opts: {
         const plOrder = await placeBracketOrder({
           userId, pairId, pair, side: bracketSide, type: "limit",
           qty: bracketFilledQty, price: tpPrice, ocoGroupId,
-          noLock: false, quoteWalletType,
+          noLock: false, quoteWalletType, vipTier,
         });
         const score = (plOrder.side === "buy" ? -1 : 1) * Number(plOrder.price);
         await rZadd(`orderbook:${pair.symbol}:${plOrder.side}`, score, String(plOrder.id));

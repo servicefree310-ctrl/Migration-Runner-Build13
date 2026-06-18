@@ -271,8 +271,8 @@ function useFlashOnChange(value: number) {
 // ──────────────────────────────────────────────────────────────────
 type OrderType = "limit" | "market" | "stop";
 
-const FEE_TAKER = 0.001; // 0.10%
-const FEE_MAKER = 0.0008; // 0.08%
+const FEE_TAKER_DEFAULT = 0.001; // 0.10% fallback
+const FEE_MAKER_DEFAULT = 0.0008; // 0.08% fallback
 
 export default function Trade() {
   const params = useParams<{ symbol?: string }>();
@@ -419,6 +419,21 @@ export default function Trade() {
     refetchInterval: 5000,
     refetchOnWindowFocus: true,
   });
+
+  // Fetch user's actual VIP fee rates — fallback to defaults when not logged in.
+  const { data: feesData } = useQuery<any>({
+    queryKey: ["fees", "my"],
+    queryFn: () => get("/fees/my"),
+    enabled: !!user,
+    staleTime: 60_000,
+    refetchInterval: 300_000,
+  });
+  const feeRateTaker = (user && feesData?.currentTier)
+    ? Number(feesData.currentTier.spotTaker ?? (FEE_TAKER_DEFAULT * 100)) / 100
+    : FEE_TAKER_DEFAULT;
+  const feeRateMaker = (user && feesData?.currentTier)
+    ? Number(feesData.currentTier.spotMaker ?? (FEE_MAKER_DEFAULT * 100)) / 100
+    : FEE_MAKER_DEFAULT;
   const wallets: any[] = useMemo(() => {
     if (!walletData) return [];
     if (Array.isArray(walletData)) return walletData;
@@ -628,7 +643,7 @@ export default function Trade() {
       currency: base,
       pair: quote,
       side,
-      type: type === "stop" ? "limit" : type,
+      type,
       amount: amt,
       price: type !== "market" ? Number(price) : undefined,
       stopPrice: type === "stop" ? Number(stopPrice) : undefined,
@@ -666,7 +681,7 @@ export default function Trade() {
   // ─── Derived ────────────────────────────
   const effectivePx = type !== "market" ? Number(price) || 0 : lastPx;
   const total = Number(amount || 0) * effectivePx;
-  const fee = total * (postOnly ? FEE_MAKER : FEE_TAKER);
+  const fee = total * (postOnly ? feeRateMaker : feeRateTaker);
   const totalWithFee = side === "buy" ? total + fee : total - fee;
 
   const maxBidQty = Math.max(1, ...orderbook.bids.slice(0, 14).map(([, q]) => q));

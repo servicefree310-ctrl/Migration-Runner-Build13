@@ -137,8 +137,13 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
           if ((maker.isBot ?? 0) !== 1) {
             if (maker.side === "buy") {
               // At placement the buy lock was qty × price × (1 + takerFeeRate).
-              // Self-trade user == taker user, so their VIP tier is the same.
-              const stRates = await getSpotFeeRates(opts?.takerVipTier ?? 0);
+              // maker.userId === taker.userId (self-trade), so same VIP tier.
+              // Look up the actual tier from DB so the refund is exact even
+              // when takerVipTier was not passed by the caller (e.g. bot path).
+              const [selfUser] = await tx.select({ vipTier: usersTable.vipTier })
+                .from(usersTable).where(eq(usersTable.id, maker.userId)).limit(1);
+              const selfVipTier = opts?.takerVipTier ?? Number(selfUser?.vipTier ?? 0);
+              const stRates = await getSpotFeeRates(selfVipTier);
               const release = makerRem * Number(maker.price) * (1 + stRates.taker);
               const w = await ensureWallet(tx, maker.userId, pair.quoteCoinId, quoteWt);
               await tx.update(walletsTable).set({

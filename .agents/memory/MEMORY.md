@@ -1,1 +1,1 @@
-- [Futures engine audit findings](futures-audit.md) — critical SL/TP margin bug fixed + taker positionId bug fixed; see file for full audit details.
+- [Spot+Futures audit findings](spot-futures-audit.md) — 10 bugs found and fixed across matching engine, orders API, Trade.tsx, Futures.tsx.

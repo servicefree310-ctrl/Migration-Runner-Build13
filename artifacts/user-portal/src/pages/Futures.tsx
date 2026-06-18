@@ -470,11 +470,15 @@ export default function Futures() {
   });
   const historyRows: any[] = useMemo(() => {
     const d = historyQuery.data;
-    if (!d) return [];
-    if (Array.isArray(d)) return d;
-    if (Array.isArray(d.data)) return d.data;
-    if (Array.isArray(d.items)) return d.items;
-    return [];
+    let rows: any[] = [];
+    if (!d) return rows;
+    if (Array.isArray(d)) rows = d;
+    else if (Array.isArray(d.data)) rows = d.data;
+    else if (Array.isArray(d.items)) rows = d.items;
+    // The futures history endpoint may return open/partial rows when no
+    // status filter is applied server-side. Strip them here so "Order History"
+    // only shows terminal orders (FILLED / CANCELLED / REJECTED).
+    return rows.filter(r => !["OPEN", "PARTIAL"].includes(String(r.status ?? "").toUpperCase()));
   }, [historyQuery.data]);
 
   // Trade fills (actual executions, taker + maker) — for the bottom panel "Trades" tab
@@ -652,6 +656,7 @@ export default function Futures() {
         `Limit close placed — ${side} ${qty > 0 ? qty.toFixed(4) : ""} @ ${px > 0 ? px.toFixed(px > 10000 ? 2 : 4) : "?"}`
       );
       qc.invalidateQueries({ queryKey: ["futures"] });
+      qc.invalidateQueries({ queryKey: ["wallet"] });
     },
     onError: (err: any) => toast.error(err?.message || "Limit close failed"),
   });
@@ -720,9 +725,9 @@ export default function Futures() {
 
   const handleOrder = () => {
     if (!user) { toast.error("Please log in"); return; }
+    if (type === "trailing_stop") { toast.error("Trailing stop coming soon", { description: "Use a limit or market order for now." }); return; }
     if (!(amt > 0)) { toast.error("Enter a size"); return; }
     if (type === "limit" && !(Number(price) > 0)) { toast.error("Enter a price"); return; }
-    if (type === "trailing_stop" && !(Number(trailPct) > 0)) { toast.error("Enter a trail distance"); return; }
     if (margin > collateral + 1e-9) { toast.error("Insufficient margin"); return; }
     orderMutation.mutate({
       currency: base,
