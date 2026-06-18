@@ -1,9 +1,9 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import {
   Activity, CheckCircle2, XCircle, AlertTriangle, RefreshCw, Clock,
   ChevronDown, ChevronRight, Zap, Globe, BarChart2, Server,
   TrendingUp, Coins, Layers, Bot, PiggyBank, ArrowLeftRight,
-  Gift, Megaphone, Layout, BarChart, Play, Pause,
+  Gift, Megaphone, Layout, BarChart, Play, Pause, ChevronsUpDown,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -33,7 +33,7 @@ interface EndpointResult {
   ms: number | null;
 }
 
-// ─── All 142+ API Endpoints ───────────────────────────────────────────────────
+// ─── All API Endpoints ────────────────────────────────────────────────────────
 
 const CATEGORIES: Category[] = [
   {
@@ -276,7 +276,8 @@ const CATEGORIES: Category[] = [
   {
     id: "statistics",
     label: "Statistics",
-    icon: BarChart2,
+    // Bug fixed: was BarChart2 (duplicate of Klines). Now uses Activity icon.
+    icon: Activity,
     color: "text-emerald-400",
     endpoints: [
       { path: "/v1/statistics",      desc: "Exchange statistics" },
@@ -299,6 +300,15 @@ const BASE = "/api";
 
 function buildKey(ep: Endpoint) {
   return ep.path + (ep.params ? "?" + ep.params : "");
+}
+
+// Bug fixed: previously ALL 4xx were "warn". For public endpoints,
+// any non-2xx (including 404, 401, 403) is a genuine failure → "error".
+// Only 3xx redirects (e.g. 301/302) are treated as "warn" (unexpected but not broken).
+function classifyStatus(code: number): EndpointStatus {
+  if (code >= 200 && code < 300) return "ok";
+  if (code >= 300 && code < 400) return "warn";   // redirect — unexpected but reachable
+  return "error";                                   // 4xx/5xx — broken for public endpoint
 }
 
 function statusColor(s: EndpointStatus) {
@@ -334,17 +344,20 @@ function StatusDot({ s }: { s: EndpointStatus }) {
   return <span className={`inline-block h-2 w-2 rounded-full flex-shrink-0 ${cls}`} />;
 }
 
-async function pingEndpoint(ep: Endpoint): Promise<EndpointResult> {
+async function pingEndpoint(ep: Endpoint, signal: AbortSignal): Promise<EndpointResult> {
   const url = BASE + ep.path + (ep.params ? "?" + ep.params : "");
   const t0 = performance.now();
   try {
-    const r = await fetch(url, { signal: AbortSignal.timeout(8000) });
+    const r = await fetch(url, { signal: AbortSignal.any
+      ? AbortSignal.any([signal, AbortSignal.timeout(8000)])
+      : AbortSignal.timeout(8000) });
     const ms = Math.round(performance.now() - t0);
-    const code = r.status;
-    const status: EndpointStatus = code >= 200 && code < 400 ? "ok" : code >= 400 && code < 500 ? "warn" : "error";
-    return { status, code, ms };
-  } catch {
+    return { status: classifyStatus(r.status), code: r.status, ms };
+  } catch (err: any) {
     const ms = Math.round(performance.now() - t0);
+    if (err?.name === "AbortError" || err?.name === "TimeoutError") {
+      return { status: "error", code: null, ms };
+    }
     return { status: "error", code: null, ms };
   }
 }
@@ -357,28 +370,30 @@ export default function ApiStatus() {
   const [expanded, setExpanded] = useState<Set<string>>(new Set(CATEGORIES.map((c) => c.id)));
   const [lastRun, setLastRun] = useState<Date | null>(null);
   const [progress, setProgress] = useState(0);
-  const abortRef = useRef(false);
+  const abortCtrlRef = useRef<AbortController | null>(null);
 
   const allEndpoints = CATEGORIES.flatMap((c) => c.endpoints);
   const total = allEndpoints.length;
 
   const runAll = useCallback(async () => {
+    // Cancel any previous run
+    abortCtrlRef.current?.abort();
+    const ctrl = new AbortController();
+    abortCtrlRef.current = ctrl;
+
     setRunning(true);
-    abortRef.current = false;
     setResults({});
     setProgress(0);
 
     let done = 0;
-    // Run in parallel batches of 8
     const batchSize = 8;
     for (let i = 0; i < allEndpoints.length; i += batchSize) {
-      if (abortRef.current) break;
+      if (ctrl.signal.aborted) break;
       const batch = allEndpoints.slice(i, i + batchSize);
       await Promise.all(
         batch.map(async (ep) => {
-          // Set pending
           setResults((prev) => ({ ...prev, [buildKey(ep)]: { status: "pending", code: null, ms: null } }));
-          const result = await pingEndpoint(ep);
+          const result = await pingEndpoint(ep, ctrl.signal);
           setResults((prev) => ({ ...prev, [buildKey(ep)]: result }));
           done++;
           setProgress(Math.round((done / total) * 100));
@@ -386,11 +401,15 @@ export default function ApiStatus() {
       );
     }
 
-    setLastRun(new Date());
+    if (!ctrl.signal.aborted) {
+      setLastRun(new Date());
+    }
     setRunning(false);
   }, [allEndpoints, total]);
 
-  const stop = () => { abortRef.current = true; };
+  const stop = () => {
+    abortCtrlRef.current?.abort();
+  };
 
   const toggleCategory = (id: string) => {
     setExpanded((prev) => {
@@ -400,14 +419,21 @@ export default function ApiStatus() {
     });
   };
 
+  const allExpanded = expanded.size === CATEGORIES.length;
+  const toggleAll = () => {
+    setExpanded(allExpanded ? new Set() : new Set(CATEGORIES.map((c) => c.id)));
+  };
+
   // Summary stats
   const okCount    = Object.values(results).filter((r) => r.status === "ok").length;
   const warnCount  = Object.values(results).filter((r) => r.status === "warn").length;
   const errCount   = Object.values(results).filter((r) => r.status === "error").length;
   const testedCount = okCount + warnCount + errCount;
-  const avgMs = testedCount > 0
-    ? Math.round(Object.values(results).filter((r) => r.ms !== null).reduce((s, r) => s + (r.ms ?? 0), 0) / testedCount)
-    : null;
+
+  // Bug fixed: avgMs denominator was `testedCount` but numerator filtered to ms !== null.
+  // Now we compute the average only over results that actually have an ms value.
+  const msValues = Object.values(results).map((r) => r.ms).filter((m): m is number => m !== null);
+  const avgMs = msValues.length > 0 ? Math.round(msValues.reduce((s, v) => s + v, 0) / msValues.length) : null;
 
   const overallOk = testedCount > 0 && errCount === 0 && warnCount === 0;
   const hasTested = testedCount > 0;
@@ -498,7 +524,7 @@ export default function ApiStatus() {
                   ? "All systems operational"
                   : errCount > 0
                   ? `${errCount} endpoint${errCount > 1 ? "s" : ""} failed`
-                  : `${warnCount} endpoint${warnCount > 1 ? "s" : ""} degraded`}
+                  : `${warnCount} endpoint${warnCount > 1 ? "s" : ""} returned unexpected redirect`}
               </span>
             </div>
             {lastRun && !running && (
@@ -511,6 +537,19 @@ export default function ApiStatus() {
           <Progress value={running ? progress : 100} className="h-1.5" />
         </div>
       )}
+
+      {/* ── Expand/Collapse All ── */}
+      <div className="flex items-center justify-between mb-2">
+        <span className="text-sm text-muted-foreground">{CATEGORIES.length} categories</span>
+        <button
+          type="button"
+          onClick={toggleAll}
+          className="flex items-center gap-1.5 text-xs text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ChevronsUpDown className="h-3.5 w-3.5" />
+          {allExpanded ? "Collapse all" : "Expand all"}
+        </button>
+      </div>
 
       {/* ── Categories ── */}
       <div className="space-y-3">
@@ -597,10 +636,10 @@ export default function ApiStatus() {
                             <div className="text-[11px] text-muted-foreground mt-0.5 pl-4">{ep.desc}</div>
                           </div>
                           <div className={`text-xs font-semibold text-right w-16 ${statusColor(s)}`}>
-                            {s === "idle" ? "—"
+                            {s === "idle"    ? "—"
                               : s === "pending" ? "..."
-                              : s === "ok" ? "PASS"
-                              : s === "warn" ? "WARN"
+                              : s === "ok"      ? "PASS"
+                              : s === "warn"    ? "WARN"
                               : "FAIL"}
                           </div>
                           <div className={`text-xs font-mono text-right w-14 ${codeColor(r?.code ?? null)}`}>

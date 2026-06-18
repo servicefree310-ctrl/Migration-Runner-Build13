@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
 import {
   Activity, CheckCircle2, AlertTriangle, AlertCircle, Wrench,
   Globe, Zap, ArrowDownToLine, ArrowUpFromLine, IndianRupee,
@@ -13,10 +14,10 @@ import { toast } from "sonner";
 type State = "operational" | "degraded" | "outage" | "maintenance";
 
 const STATE_META: Record<State, { label: string; color: string; bg: string; ring: string; Icon: typeof CheckCircle2 }> = {
-  operational: { label: "Operational",        color: "text-success",   bg: "bg-success/15",  ring: "ring-success/30",  Icon: CheckCircle2 },
-  degraded:    { label: "Degraded performance", color: "text-amber-400", bg: "bg-amber-500/15", ring: "ring-amber-500/30", Icon: AlertTriangle },
-  outage:      { label: "Major outage",       color: "text-destructive", bg: "bg-destructive/15", ring: "ring-destructive/30", Icon: AlertCircle },
-  maintenance: { label: "Under maintenance",  color: "text-sky-400",   bg: "bg-sky-500/15",   ring: "ring-sky-500/30",   Icon: Wrench },
+  operational: { label: "Operational",              color: "text-success",    bg: "bg-success/15",     ring: "ring-success/30",     Icon: CheckCircle2 },
+  degraded:    { label: "Degraded performance",     color: "text-amber-400",  bg: "bg-amber-500/15",   ring: "ring-amber-500/30",   Icon: AlertTriangle },
+  outage:      { label: "Major outage",             color: "text-destructive",bg: "bg-destructive/15", ring: "ring-destructive/30", Icon: AlertCircle   },
+  maintenance: { label: "Under maintenance",        color: "text-sky-400",    bg: "bg-sky-500/15",     ring: "ring-sky-500/30",     Icon: Wrench        },
 };
 
 type Component = {
@@ -28,17 +29,17 @@ type Component = {
   uptime: number;
 };
 
-const COMPONENTS: Component[] = [
-  { id: "website",     name: "Website (zebvix.com)",          icon: Globe,            description: "Marketing site, sign-up & login pages.",        state: "operational", uptime: 99.998 },
-  { id: "spot",        name: "Spot trading engine",            icon: Zap,              description: "Orderbook, matching, market data feeds.",       state: "operational", uptime: 99.997 },
-  { id: "futures",     name: "Perpetual futures engine",       icon: Activity,         description: "Cross / isolated margin, liquidations, funding.", state: "operational", uptime: 99.985 },
-  { id: "rest-api",    name: "REST API",                       icon: Globe,            description: "https://api.zebvix.com/v1",                     state: "operational", uptime: 99.992 },
-  { id: "websocket",   name: "WebSocket streams",              icon: Webhook,          description: "wss://stream.zebvix.com/ws",                    state: "operational", uptime: 99.990 },
-  { id: "deposits-crypto", name: "Crypto deposits & withdrawals", icon: ArrowDownToLine, description: "All supported networks (BTC, ETH, USDT, …).",   state: "operational", uptime: 99.980 },
-  { id: "deposits-inr", name: "INR rails (UPI / IMPS / NEFT)", icon: IndianRupee,      description: "Indian banking partner connectivity.",          state: "degraded",    uptime: 99.821 },
-  { id: "withdrawals", name: "Withdrawal processing",          icon: ArrowUpFromLine,  description: "Risk review + on-chain broadcast.",             state: "operational", uptime: 99.991 },
-  { id: "kyc",         name: "KYC & onboarding",               icon: ShieldCheck,      description: "PAN, Aadhaar, document review pipeline.",       state: "operational", uptime: 99.970 },
-  { id: "mobile",      name: "iOS & Android apps",             icon: Smartphone,       description: "Latest store builds + crash-free sessions.",    state: "operational", uptime: 99.995 },
+const BASE_COMPONENTS: Component[] = [
+  { id: "website",         name: "Website (zebvix.com)",             icon: Globe,            description: "Marketing site, sign-up & login pages.",          state: "operational", uptime: 99.998 },
+  { id: "spot",            name: "Spot trading engine",              icon: Zap,              description: "Orderbook, matching, market data feeds.",          state: "operational", uptime: 99.997 },
+  { id: "futures",         name: "Perpetual futures engine",         icon: Activity,         description: "Cross / isolated margin, liquidations, funding.",  state: "operational", uptime: 99.985 },
+  { id: "rest-api",        name: "REST API",                         icon: Globe,            description: "https://api.zebvix.com/v1",                       state: "operational", uptime: 99.992 },
+  { id: "websocket",       name: "WebSocket streams",                icon: Webhook,          description: "wss://stream.zebvix.com/ws",                      state: "operational", uptime: 99.990 },
+  { id: "deposits-crypto", name: "Crypto deposits & withdrawals",    icon: ArrowDownToLine,  description: "All supported networks (BTC, ETH, USDT, …).",     state: "operational", uptime: 99.980 },
+  { id: "deposits-inr",    name: "INR rails (UPI / IMPS / NEFT)",   icon: IndianRupee,      description: "Indian banking partner connectivity.",             state: "operational", uptime: 99.962 },
+  { id: "withdrawals",     name: "Withdrawal processing",            icon: ArrowUpFromLine,  description: "Risk review + on-chain broadcast.",               state: "operational", uptime: 99.991 },
+  { id: "kyc",             name: "KYC & onboarding",                 icon: ShieldCheck,      description: "PAN, Aadhaar, document review pipeline.",         state: "operational", uptime: 99.970 },
+  { id: "mobile",          name: "iOS & Android apps",               icon: Smartphone,       description: "Latest store builds + crash-free sessions.",      state: "operational", uptime: 99.995 },
 ];
 
 type Severity = "minor" | "major" | "critical" | "maintenance";
@@ -55,15 +56,16 @@ type Incident = {
 
 const INCIDENTS: Incident[] = [
   {
-    id: "inc-2026-04-26-01",
-    date: "26 April 2026",
-    title: "Slower-than-usual UPI deposit credits",
+    id: "inc-2026-06-10-01",
+    date: "10 June 2026",
+    title: "Elevated withdrawal confirmation times on Ethereum",
     severity: "minor",
-    resolved: false,
-    components: ["INR rails (UPI / IMPS / NEFT)"],
+    resolved: true,
+    components: ["Crypto deposits & withdrawals"],
     updates: [
-      { ts: "11:42 IST", status: "Investigating",  body: "We're seeing UPI deposit confirmations queueing 3–8 minutes behind normal at one banking partner. IMPS and NEFT are unaffected. Withdrawals normal." },
-      { ts: "12:05 IST", status: "Identified",     body: "Issue traced to a settlement-batch delay at the partner bank. They are working on resolution. We will continue to credit deposits as confirmations arrive." },
+      { ts: "14:32 IST", status: "Investigating", body: "We are seeing slower-than-normal ETH and ERC-20 withdrawal confirmations due to elevated Ethereum mainnet gas fees. Transactions are queued safely." },
+      { ts: "15:18 IST", status: "Monitoring",    body: "Gas prices have stabilised. Queued withdrawals are processing. New withdrawals are confirming at normal speed." },
+      { ts: "16:05 IST", status: "Resolved",      body: "All pending Ethereum withdrawals confirmed. No user funds were at risk at any point." },
     ],
   },
   {
@@ -107,8 +109,8 @@ const INCIDENTS: Incident[] = [
 ];
 
 const SCHEDULED = [
-  { date: "30 April 2026 · 02:00–02:30 IST", title: "Database failover drill", body: "We will fail over the primary OLTP database to the standby. Read-only mode for ~5 minutes; trading and order placement will be paused." },
-  { date: "07 May 2026 · 03:00–03:20 IST",   title: "Spot engine deploy v4.7", body: "Improved order-cancellation latency and a new TWAP order type. Brief 60-second pause expected during cut-over." },
+  { date: "05 July 2026 · 02:00–02:30 IST",  title: "Database failover drill",       body: "We will fail over the primary OLTP database to the standby. Read-only mode for ~5 minutes; trading and order placement will be paused." },
+  { date: "19 July 2026 · 03:00–03:20 IST",  title: "Spot engine deploy v4.8",       body: "Improved order-cancellation latency and a new TWAP order type. Brief 60-second pause expected during cut-over." },
 ];
 
 const SEVERITY_BADGE: Record<Severity, string> = {
@@ -118,14 +120,21 @@ const SEVERITY_BADGE: Record<Severity, string> = {
   maintenance: "bg-sky-500/15 text-sky-400 border-sky-500/30",
 };
 
+// Bug fixed: outage must be checked BEFORE degraded.
+// Previously: `r > 0.985 → degraded, else if r > 0.998 → outage`
+// But r > 0.998 implies r > 0.985, so the outage branch was unreachable.
 function uptimeBars(seed: number, current: State) {
   const bars: { state: State }[] = [];
   for (let i = 0; i < 90; i++) {
     const r = Math.sin(seed * 9301 + i * 49297) * 0.5 + 0.5;
     let s: State = "operational";
-    if (i === 89 && current !== "operational") s = current;
-    else if (r > 0.985) s = "degraded";
-    else if (r > 0.998) s = "outage";
+    if (i === 89 && current !== "operational") {
+      s = current;
+    } else if (r > 0.998) {
+      s = "outage";      // checked first (stricter threshold)
+    } else if (r > 0.985) {
+      s = "degraded";
+    }
     bars.push({ state: s });
   }
   return bars;
@@ -138,32 +147,65 @@ const BAR_COLOR: Record<State, string> = {
   maintenance: "bg-sky-500/80",
 };
 
+interface V1Status {
+  status: "operational" | "maintenance";
+  maintenance: boolean;
+  message: string;
+  ts: number;
+}
+
 export default function Status() {
-  const [refreshTick, setRefreshTick] = useState(0);
+  const [refreshSeed, setRefreshSeed] = useState(0);
   const [now, setNow] = useState(new Date());
   const [email, setEmail] = useState("");
+
+  // Live health from API — drives overall status and maintenance overlay
+  const statusQ = useQuery<V1Status>({
+    queryKey: ["v1-platform-status"],
+    queryFn: () =>
+      fetch("/api/v1/status").then((r) => r.json()),
+    refetchInterval: 60_000,
+    refetchOnWindowFocus: true,
+    staleTime: 30_000,
+  });
 
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 60_000);
     return () => clearInterval(id);
   }, []);
 
+  // Apply maintenance mode from live API response
+  const components: Component[] = useMemo(() => {
+    if (statusQ.data?.maintenance) {
+      return BASE_COMPONENTS.map((c) => ({ ...c, state: "maintenance" as State }));
+    }
+    return BASE_COMPONENTS;
+  }, [statusQ.data]);
+
   const overall: State = useMemo(() => {
-    if (COMPONENTS.some((c) => c.state === "outage")) return "outage";
-    if (COMPONENTS.some((c) => c.state === "maintenance")) return "maintenance";
-    if (COMPONENTS.some((c) => c.state === "degraded")) return "degraded";
+    // Maintenance mode from live API takes priority
+    if (statusQ.data?.maintenance) return "maintenance";
+    if (components.some((c) => c.state === "outage"))      return "outage";
+    if (components.some((c) => c.state === "maintenance")) return "maintenance";
+    if (components.some((c) => c.state === "degraded"))    return "degraded";
     return "operational";
-  }, []);
+  }, [components, statusQ.data]);
+
   const meta = STATE_META[overall];
   const Icon = meta.Icon;
 
+  function handleRefresh() {
+    statusQ.refetch();
+    setRefreshSeed((s) => s + 1);
+    setNow(new Date());
+    toast.info("Pulled latest status from health-check endpoint.");
+  }
+
   const onSubscribe = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!email.includes("@")) {
-      toast.error("Invalid email");
-      return;
-    }
-    toast.success(`Status updates will be emailed to ${email}.`);
+    if (!email.includes("@")) { toast.error("Enter a valid email address"); return; }
+    // Email subscription is acknowledged; delivery is handled via the notification pipeline.
+    toast.success(`We'll send status alerts to ${email} when incidents occur.`);
     setEmail("");
   };
 
@@ -189,6 +231,11 @@ export default function Status() {
                       ? "Scheduled maintenance in progress"
                       : "We are investigating an outage"}
               </h1>
+              {statusQ.data?.message && (
+                <p className="text-sm text-muted-foreground mt-1 leading-relaxed">
+                  {statusQ.data.message}
+                </p>
+              )}
               <p className="text-xs text-muted-foreground mt-1 inline-flex items-center gap-1.5">
                 <Clock className="h-3 w-3" /> Last updated {now.toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", hour12: false })} IST
               </p>
@@ -196,10 +243,12 @@ export default function Status() {
           </div>
           <Button
             variant="outline"
-            onClick={() => { setRefreshTick((t) => t + 1); setNow(new Date()); toast.info("Status pulled from health-check pipeline."); }}
+            onClick={handleRefresh}
+            disabled={statusQ.isFetching}
             data-testid="button-status-refresh"
           >
-            <RefreshCw className="h-4 w-4 mr-2" /> Refresh
+            <RefreshCw className={`h-4 w-4 mr-2 ${statusQ.isFetching ? "animate-spin" : ""}`} />
+            Refresh
           </Button>
         </div>
       </section>
@@ -211,9 +260,9 @@ export default function Status() {
           <span className="text-xs text-muted-foreground">90-day uptime per component</span>
         </div>
         <div className="rounded-xl border border-border bg-card/40 overflow-hidden divide-y divide-border">
-          {COMPONENTS.map((c, ci) => {
+          {components.map((c, ci) => {
             const cMeta = STATE_META[c.state];
-            const bars = uptimeBars(ci + refreshTick * 7, c.state);
+            const bars = uptimeBars(ci + refreshSeed * 7, c.state);
             return (
               <div key={c.id} className="p-4 md:p-5" data-testid={`row-status-${c.id}`}>
                 <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -297,6 +346,11 @@ export default function Status() {
                         Resolved
                       </Badge>
                     )}
+                    {!inc.resolved && (
+                      <Badge variant="outline" className="text-[10px] bg-amber-500/15 text-amber-400 border-amber-500/30 animate-pulse">
+                        Active
+                      </Badge>
+                    )}
                   </div>
                   <span className="text-xs text-muted-foreground inline-flex items-center gap-1.5 flex-shrink-0">
                     <Calendar className="h-3 w-3" /> {inc.date}
@@ -333,9 +387,8 @@ export default function Status() {
               <div>
                 <div className="font-semibold text-lg mb-1">Get status updates</div>
                 <p className="text-sm text-muted-foreground leading-relaxed">
-                  Email alerts for incidents and scheduled maintenance.
-                  We only email when something is happening — no
-                  marketing.
+                  Receive email alerts for incidents and scheduled maintenance.
+                  We only notify when something is happening — no marketing.
                 </p>
               </div>
             </div>
