@@ -32,6 +32,7 @@ import { logger } from "../lib/logger";
 import { getInrRate } from "../lib/price-service";
 import { getFuturesFeeRates } from "./fees";
 import { creditTradingFeeReferralChain } from "../lib/trading-fee-referral";
+import { rPublish } from "../lib/redis";
 
 const r: IRouter = Router();
 
@@ -544,6 +545,16 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
   let finalOrder = orderRow;
   if (Array.isArray(match?.trades) && match.trades.length > 0) {
     finalOrder = await applyFills(orderRow, match, pair);
+    // Broadcast each trade to the market WS so useRecentTrades updates live.
+    const wsSymbol = `${pair.baseSymbol}/${pair.quoteSymbol}`;
+    for (const tr of match.trades as any[]) {
+      rPublish(`trades.${wsSymbol}`, {
+        price: Number(tr.price),
+        qty:   Number(tr.qty),
+        side:  String(tr.takerSide ?? "buy"),
+        ts:    Date.now(),
+      }).catch(() => null);
+    }
     // 5-level futures trading-fee referral commission (fire-and-forget)
     // sourceRefId "fut:{orderId}" ensures exactly-once credit per order.
     // INR-quoted pairs: convert fee to USDT for consistent commission currency.
@@ -1078,6 +1089,16 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
 
   if (Array.isArray(match?.trades) && match.trades.length > 0) {
     const closedOrder = await applyFills(orderRow, match, pair);
+    // Broadcast close fills to market WS.
+    const wsSymClose = `${pair.baseSymbol}/${pair.quoteSymbol}`;
+    for (const tr of match.trades as any[]) {
+      rPublish(`trades.${wsSymClose}`, {
+        price: Number(tr.price),
+        qty:   Number(tr.qty),
+        side:  String(tr.takerSide ?? "sell"),
+        ts:    Date.now(),
+      }).catch(() => null);
+    }
     // 5-level futures trading-fee referral commission on close (fire-and-forget)
     // sourceRefId "fut_close:{orderId}" — exactly-once per close order.
     // INR-quoted pairs: convert fee to USDT for consistent commission currency.
@@ -1376,6 +1397,42 @@ r.get("/futures/positions/:id/invoice", bicryptoAuth, async (req: any, res: Resp
       ? "Net P&L = Gross P&L − Taker Fee (profit)"
       : "Net P&L = Gross P&L − Taker Fee (loss)",
   });
+});
+
+// ── GET /futures/trades/recent ────────────────────────────────────────────
+// Public endpoint — returns recent futures trades for a symbol (no auth).
+// Used by the frontend "Recent Trades" panel to seed on mount.
+r.get("/futures/trades/recent", async (req: any, res: Response): Promise<void> => {
+  const currency = String(req.query.currency || "").toUpperCase();
+  const pairSym  = String(req.query.pair || "").toUpperCase();
+  const limit    = Math.min(100, Math.max(1, Number(req.query.limit ?? 30)));
+
+  if (!currency || !pairSym) {
+    res.status(400).json({ error: "currency and pair required" });
+    return;
+  }
+
+  const pair = await resolvePair(currency, pairSym);
+  if (!pair) { res.json([]); return; }
+
+  const rows = await db.select({
+    id:        futuresTradesTable.id,
+    price:     futuresTradesTable.price,
+    qty:       futuresTradesTable.qty,
+    takerSide: futuresTradesTable.takerSide,
+    createdAt: futuresTradesTable.createdAt,
+  }).from(futuresTradesTable)
+    .where(eq(futuresTradesTable.pairId, pair.id))
+    .orderBy(desc(futuresTradesTable.createdAt))
+    .limit(limit);
+
+  res.json(rows.map(r => ({
+    id:    r.id,
+    price: Number(r.price),
+    qty:   Number(r.qty),
+    side:  r.takerSide,
+    ts:    new Date(r.createdAt).getTime(),
+  })));
 });
 
 // ── GET /futures/orderbook ────────────────────────────────────────────────

@@ -280,7 +280,10 @@ export default function Futures() {
   const symbol = decodeSymbol(params.symbol || "BTC_USDT");
   const [base, quote = "USDT"] = symbol.split("/");
   const ticker = useTicker(symbol);
-  const trades = useRecentTrades(symbol, 30);
+  const futuresTradesSeedUrl = base && quote
+    ? `/api/futures/trades/recent?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&limit=30`
+    : undefined;
+  const trades = useRecentTrades(symbol, 30, futuresTradesSeedUrl);
 
   // ─── Futures orderbook (Go matching engine) ──────────────────────────────
   // Fetch a REST snapshot first (gives us the numeric pairId needed for the

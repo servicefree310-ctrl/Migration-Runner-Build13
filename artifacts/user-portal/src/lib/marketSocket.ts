@@ -331,7 +331,7 @@ export function useOrderbook(symbol?: string, limit = 50) {
   return orderbook;
 }
 
-export function useRecentTrades(symbol?: string, max = 50) {
+export function useRecentTrades(symbol?: string, max = 50, seedUrl?: string) {
   const [trades, setTrades] = useState<NormalizedTrade[]>([]);
 
   // Seed from REST API on mount / symbol change so trades are always visible
@@ -341,7 +341,8 @@ export function useRecentTrades(symbol?: string, max = 50) {
     const [base, quote] = symbol.split("/");
     if (!base || !quote) return;
     let cancelled = false;
-    fetch(`/api/exchange/trades/${encodeURIComponent(base)}/${encodeURIComponent(quote)}`)
+    const url = seedUrl ?? `/api/exchange/trades/${encodeURIComponent(base)}/${encodeURIComponent(quote)}`;
+    fetch(url)
       .then((r) => (r.ok ? r.json() : []))
       .then((data: any) => {
         if (cancelled) return;
@@ -352,7 +353,7 @@ export function useRecentTrades(symbol?: string, max = 50) {
       })
       .catch(() => {});
     return () => { cancelled = true; };
-  }, [symbol, max]);
+  }, [symbol, max, seedUrl]);
 
   // WS subscription merges live prints on top
   useEffect(() => {

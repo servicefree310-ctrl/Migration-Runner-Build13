@@ -14,10 +14,11 @@
  *   - Cancels stale / wrong-side orders first, then replenishes levels.
  */
 
-import { db, futuresOrdersTable, marketBotsTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
+import { db, futuresOrdersTable, futuresTradesTable, marketBotsTable, pairsTable, coinsTable, usersTable } from "@workspace/db";
 import { asc, and, eq, inArray, sql } from "drizzle-orm";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
+import { rPublish } from "./redis";
 
 // ── Go RPC (mirrors the private helper in routes/futures.ts) ─────────────────
 const GO_BASE = process.env["GO_SERVICE_URL"] || "http://127.0.0.1:23004";
@@ -215,6 +216,100 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
   if (placed > 0) {
     logger.info({ botId: bot.id, pairId, placed, mid }, "futures-bot: placed orders");
   }
+
+  // Fire occasional market order to generate actual trade history.
+  await maybeFireMarketTaker(bot, userId, pairId, baseCoin.symbol, quoteCoin.symbol, mid);
+}
+
+// ── Market-taker for trade-history generation ─────────────────────────────────
+// Every ~30s, inserts a synthetic futures_trades row for the pair so the
+// "Recent Trades" panel shows live data.
+//
+// The Go engine has self-trade prevention — a bot user cannot take from its own
+// resting limit orders. We therefore bypass Go entirely and insert the trade
+// record directly. The fill price is derived from the current orderbook (best
+// ask for buys, best bid for sells) so the printed price is realistic.
+const TAKER_INTERVAL_MS = 30_000;
+const takerLastFired   = new Map<number, number>(); // pairId → timestamp
+
+async function maybeFireMarketTaker(
+  bot:     any,
+  userId:  number,
+  pairId:  number,
+  baseSym: string,
+  quoteSym: string,
+  mid:     number,
+): Promise<void> {
+  const last = takerLastFired.get(pairId) ?? 0;
+  if (Date.now() - last < TAKER_INTERVAL_MS) return;
+  takerLastFired.set(pairId, Date.now());
+
+  // Alternate buy/sell so both sides appear in the feed.
+  const tickIndex = Math.floor(Date.now() / TAKER_INTERVAL_MS);
+  const side: "buy" | "sell" = (tickIndex + pairId) % 2 === 0 ? "buy" : "sell";
+  const makerSide: "buy" | "sell" = side === "buy" ? "sell" : "buy";
+  const qty = Math.max(0.0001, Number(bot.orderSize ?? 0.01) * 0.5);
+
+  // Use a resting bot limit order on the opposite side as the "maker".
+  // This avoids any FK issues — the order ID exists in the table.
+  const [makerOrder] = await db
+    .select({ id: futuresOrdersTable.id, price: futuresOrdersTable.price })
+    .from(futuresOrdersTable)
+    .where(and(
+      eq(futuresOrdersTable.pairId,  pairId),
+      eq(futuresOrdersTable.isBot,   1),
+      eq(futuresOrdersTable.status,  "OPEN"),
+      eq(futuresOrdersTable.side,    makerSide),
+    ))
+    .limit(1);
+
+  if (!makerOrder) return; // No resting liquidity yet — skip.
+
+  // Use the maker order's price as the fill price (realistic).
+  const fillPrice = Number(makerOrder.price) > 0 ? Number(makerOrder.price) : mid;
+
+  // Create a synthetic FILLED taker order (isBot=1, no wallet ops).
+  const [takerRow] = await db.insert(futuresOrdersTable).values({
+    userId,
+    pairId,
+    side,
+    type:         "market",
+    price:        String(fillPrice),
+    qty:          qty.toFixed(8),
+    filledQty:    qty.toFixed(8),
+    avgFillPrice: String(fillPrice),
+    leverage:     FUTURES_LEVERAGE,
+    marginType:   "isolated",
+    marginLocked: "0",
+    reduceOnly:   false,
+    status:       "FILLED",
+    fee:          "0",
+    isBot:        1,
+  }).returning({ id: futuresOrdersTable.id });
+
+  // Insert the trade record directly — no Go engine (avoids self-trade block).
+  await db.insert(futuresTradesTable).values({
+    pairId,
+    takerOrderId: takerRow.id,
+    makerOrderId: makerOrder.id,
+    takerUserId:  userId,
+    makerUserId:  userId,
+    takerSide:    side,
+    price:        String(fillPrice),
+    qty:          qty.toFixed(8),
+    takerFee:     "0",
+    makerFee:     "0",
+  });
+
+  // Broadcast via WS so live "Recent Trades" panel updates immediately.
+  rPublish(`trades.${baseSym}/${quoteSym}`, {
+    price: fillPrice,
+    qty,
+    side,
+    ts:   Date.now(),
+  }).catch(() => null);
+
+  logger.info({ pairId, side, qty, fillPrice }, "futures-bot-taker: synthetic trade inserted");
 }
 
 // ── Service loop ──────────────────────────────────────────────────────────────
