@@ -7,7 +7,7 @@ import {
   KeyRound, LogOut, Menu, Percent, Bot, ArrowDownUp, Wallet2, TrendingUp, Sigma, Globe2, Radar,
   Megaphone, Trophy, Database, Server, Search, Command as CommandIcon, Crown,
   ChevronRight, ChevronsUpDown, User as UserIcon, Bell, Code2, Cpu, History, Smartphone,
-  Globe, Building2, Gem, Moon, Sun, ToggleLeft, type LucideIcon,
+  Globe, Building2, Gem, Moon, Sun, ToggleLeft, Video, type LucideIcon,
 } from "lucide-react";
 import { useTheme } from "@/lib/theme";
 import { useAuth } from "@/lib/auth";
@@ -121,6 +121,7 @@ const NAV_SECTIONS: NavSection[] = [
     items: [
       { href: "/earn",                    label: "Earn Products",       icon: PiggyBank,   roles: ["support", "admin", "superadmin"] },
       { href: "/referral-settings",       label: "Referral Program",    icon: Gem,         roles: ["admin", "superadmin"] },
+      { href: "/creator-rewards",         label: "Creator Rewards",     icon: Video,       roles: ["marketing", "admin", "superadmin"] },
       { href: "/ai-trading-plans",        label: "AI Trading Plans",    icon: Bot,         roles: ["admin", "superadmin"] },
       { href: "/team",                    label: "Team Members",        icon: Users,       roles: ["marketing", "admin", "superadmin"] },
       { href: "/company-media",           label: "Company Images",      icon: Building2,   roles: ["marketing", "admin", "superadmin"] },

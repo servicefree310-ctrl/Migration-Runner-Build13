@@ -68,6 +68,7 @@ import TeamPage from "@/pages/team";
 import CompanyMediaPage from "@/pages/company-media";
 import SeoPage from "@/pages/seo";
 import NotFound from "@/pages/not-found";
+import CreatorRewardsPage from "@/pages/creator-rewards";
 import { Loader2 } from "lucide-react";
 
 const queryClient = new QueryClient({
@@ -182,6 +183,7 @@ function Protected() {
         <Route path="/team" component={TeamPage} />
         <Route path="/company-media" component={CompanyMediaPage} />
         <Route path="/seo" component={SeoPage} />
+        <Route path="/creator-rewards" component={CreatorRewardsPage} />
         <Route component={NotFound} />
       </Switch>
     </AdminLayout>

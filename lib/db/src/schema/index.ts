@@ -37,3 +37,4 @@ export * from "./activity-events";
 export * from "./wallet-ledger";
 export * from "./conversations";
 export * from "./messages";
+export * from "./creator-rewards";
