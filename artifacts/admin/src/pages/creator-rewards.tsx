@@ -57,7 +57,7 @@ type Stats = {
 type ProgramSettings = {
   id: number; programEnabled: boolean;
   baseRewardUsdt: string; referralRewardUsdt: string;
-  bonus1kUsdt: string; bonus5kUsdt: string; bonus10kUsdt: string;
+  bonus1kUsdt: string; bonus100kUsdt: string; bonus1mUsdt: string;
   minVideoDurationSec: number; maxSubmissionsPerUser: number;
   autoApprove: boolean;
 };
@@ -268,8 +268,8 @@ function SettingsPanel() {
       baseRewardUsdt:        Number(effective.baseRewardUsdt),
       referralRewardUsdt:    Number(effective.referralRewardUsdt),
       bonus1kUsdt:           Number(effective.bonus1kUsdt),
-      bonus5kUsdt:           Number(effective.bonus5kUsdt),
-      bonus10kUsdt:          Number(effective.bonus10kUsdt),
+      bonus100kUsdt:         Number(effective.bonus100kUsdt),
+      bonus1mUsdt:           Number(effective.bonus1mUsdt),
       minVideoDurationSec:   Number(effective.minVideoDurationSec),
       maxSubmissionsPerUser: Number(effective.maxSubmissionsPerUser),
       autoApprove:           effective.autoApprove,
@@ -345,15 +345,15 @@ function SettingsPanel() {
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1.5 block flex items-center gap-1">
-              <Zap className="h-3 w-3" /> Bonus at 5K views
+              <Zap className="h-3 w-3" /> Bonus at 100K views
             </Label>
-            <Input type="number" min={0} step={1} {...field("bonus5kUsdt")} />
+            <Input type="number" min={0} step={1} {...field("bonus100kUsdt")} />
           </div>
           <div>
             <Label className="text-xs text-muted-foreground mb-1.5 block flex items-center gap-1">
-              <Flame className="h-3 w-3" /> Bonus at 10K views
+              <Flame className="h-3 w-3" /> Bonus at 1M views
             </Label>
-            <Input type="number" min={0} step={1} {...field("bonus10kUsdt")} />
+            <Input type="number" min={0} step={1} {...field("bonus1mUsdt")} />
           </div>
         </CardContent>
       </Card>

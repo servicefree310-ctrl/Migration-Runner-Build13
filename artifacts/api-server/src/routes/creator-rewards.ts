@@ -108,8 +108,8 @@ router.get("/creator-rewards/settings", async (_req, res): Promise<void> => {
     baseRewardUsdt:       Number(s.baseRewardUsdt),
     referralRewardUsdt:   Number(s.referralRewardUsdt),
     bonus1kUsdt:          Number(s.bonus1kUsdt),
-    bonus5kUsdt:          Number(s.bonus5kUsdt),
-    bonus10kUsdt:         Number(s.bonus10kUsdt),
+    bonus100kUsdt:        Number(s.bonus100kUsdt),
+    bonus1mUsdt:          Number(s.bonus1mUsdt),
     minVideoDurationSec:  s.minVideoDurationSec,
     maxSubmissionsPerUser: s.maxSubmissionsPerUser,
   });
@@ -268,9 +268,9 @@ router.patch("/admin/creator-rewards/submissions/:id/views", requireAdmin, async
 
   // Award milestone bonuses only once (based on view threshold crossing)
   const milestones = [
-    { threshold: 10_000, bonus: Number(settings.bonus10kUsdt) },
-    { threshold: 5_000,  bonus: Number(settings.bonus5kUsdt) },
-    { threshold: 1_000,  bonus: Number(settings.bonus1kUsdt) },
+    { threshold: 1_000_000, bonus: Number(settings.bonus1mUsdt) },
+    { threshold: 100_000,   bonus: Number(settings.bonus100kUsdt) },
+    { threshold: 1_000,     bonus: Number(settings.bonus1kUsdt) },
   ];
   for (const m of milestones) {
     if (oldViews < m.threshold && newViews >= m.threshold) {
@@ -349,8 +349,8 @@ router.put("/admin/creator-rewards/settings", requireAdmin, async (req, res): Pr
     baseRewardUsdt:       z.number().min(0).max(10000).optional(),
     referralRewardUsdt:   z.number().min(0).max(10000).optional(),
     bonus1kUsdt:          z.number().min(0).max(10000).optional(),
-    bonus5kUsdt:          z.number().min(0).max(10000).optional(),
-    bonus10kUsdt:         z.number().min(0).max(10000).optional(),
+    bonus100kUsdt:        z.number().min(0).max(10000).optional(),
+    bonus1mUsdt:          z.number().min(0).max(100000).optional(),
     minVideoDurationSec:  z.number().int().min(5).max(600).optional(),
     maxSubmissionsPerUser: z.number().int().min(1).max(1000).optional(),
     autoApprove:          z.boolean().optional(),
@@ -363,8 +363,8 @@ router.put("/admin/creator-rewards/settings", requireAdmin, async (req, res): Pr
   if (parsed.data.baseRewardUsdt       !== undefined) updates.baseRewardUsdt       = String(parsed.data.baseRewardUsdt);
   if (parsed.data.referralRewardUsdt   !== undefined) updates.referralRewardUsdt   = String(parsed.data.referralRewardUsdt);
   if (parsed.data.bonus1kUsdt          !== undefined) updates.bonus1kUsdt          = String(parsed.data.bonus1kUsdt);
-  if (parsed.data.bonus5kUsdt          !== undefined) updates.bonus5kUsdt          = String(parsed.data.bonus5kUsdt);
-  if (parsed.data.bonus10kUsdt         !== undefined) updates.bonus10kUsdt         = String(parsed.data.bonus10kUsdt);
+  if (parsed.data.bonus100kUsdt        !== undefined) updates.bonus100kUsdt        = String(parsed.data.bonus100kUsdt);
+  if (parsed.data.bonus1mUsdt          !== undefined) updates.bonus1mUsdt          = String(parsed.data.bonus1mUsdt);
   if (parsed.data.minVideoDurationSec  !== undefined) updates.minVideoDurationSec  = parsed.data.minVideoDurationSec;
   if (parsed.data.maxSubmissionsPerUser !== undefined) updates.maxSubmissionsPerUser = parsed.data.maxSubmissionsPerUser;
   if (parsed.data.autoApprove          !== undefined) updates.autoApprove          = parsed.data.autoApprove;
