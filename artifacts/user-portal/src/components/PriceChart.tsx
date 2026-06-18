@@ -36,7 +36,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { get } from "@/lib/api";
-import { useOhlcv, type Candle } from "@/lib/marketSocket";
+import { useOhlcv, marketSocket, type Candle, type NormalizedTrade } from "@/lib/marketSocket";
 import { rsi, macd, bollinger, ema as calcEma, vwap as calcVwap, stochastic } from "@/lib/indicators";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -49,6 +49,12 @@ const INTERVAL_GROUPS: { label: string; items: string[] }[] = [
 ];
 const QUICK_INTERVALS = ["1m", "5m", "15m", "1h", "4h", "1d"] as const;
 type Interval = string;
+
+const INTERVAL_SEC: Record<string, number> = {
+  "1m": 60, "3m": 180, "5m": 300, "15m": 900, "30m": 1800,
+  "1h": 3600, "2h": 7200, "4h": 14400, "6h": 21600, "12h": 43200,
+  "1d": 86400, "3d": 259200, "1w": 604800,
+};
 
 // ── Chart types ───────────────────────────────────────────────────
 type ChartKind = "candles" | "heikinashi" | "line" | "area" | "bars";
@@ -823,6 +829,101 @@ export function PriceChart({ symbol }: { symbol: string }) {
       try { chartRef.current?.timeScale().scrollToRealTime(); } catch { /* */ }
     }
   }, [liveCandles, seedLoaded, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Live candle + price line from individual trades ───────────
+  // Trades arrive every ~1 s from bots; each one updates the current
+  // candle's high/low/close and the price line instantly — no OHLCV cache lag.
+  useEffect(() => {
+    if (!seedLoaded || !marketSocket) return;
+    const ivSec = INTERVAL_SEC[interval] ?? 3600;
+
+    const unsub = marketSocket.subscribe(
+      { type: "trades", symbol },
+      (incoming: NormalizedTrade[]) => {
+        if (!incoming.length || !mainSeriesRef.current) return;
+        // Newest trade is at index 0 (server pushes descending)
+        const trade = incoming[0]!;
+        const price = trade.price;
+        if (!(price > 0)) return;
+
+        const bucketTime = Math.floor((trade.ts / 1000) / ivSec) * ivSec;
+        const last = candlesRef.current[candlesRef.current.length - 1];
+
+        let updated: Candle;
+        let isNew = false;
+
+        if (last && last.time === bucketTime) {
+          // Update current candle
+          updated = {
+            ...last,
+            high:   Math.max(last.high, price),
+            low:    Math.min(last.low,  price),
+            close:  price,
+            volume: last.volume + trade.qty,
+          };
+          candlesRef.current[candlesRef.current.length - 1] = updated;
+        } else if (!last || bucketTime > last.time) {
+          // New interval started — open a fresh candle
+          updated = {
+            time:   bucketTime,
+            open:   last?.close ?? price,
+            high:   price,
+            low:    price,
+            close:  price,
+            volume: trade.qty,
+          };
+          candlesRef.current.push(updated);
+          if (candlesRef.current.length > 1000) candlesRef.current = candlesRef.current.slice(-800);
+          lastTimeRef.current = bucketTime;
+          isNew = true;
+        } else {
+          return; // trade is older than our last candle — ignore
+        }
+
+        try {
+          if (kind === "heikinashi") {
+            const ha = computeHA(candlesRef.current);
+            const haLast = ha[ha.length - 1];
+            if (haLast) {
+              mainSeriesRef.current!.update({
+                time: haLast.time as Time,
+                open: haLast.open, high: haLast.high,
+                low:  haLast.low,  close: haLast.close,
+              } as any);
+              ensurePriceLine(mainSeriesRef.current!, price, price >= (last?.open ?? price));
+            }
+          } else {
+            mainSeriesRef.current!.update({
+              time:  updated.time as Time,
+              open:  updated.open,
+              high:  updated.high,
+              low:   updated.low,
+              close: updated.close,
+            } as any);
+            ensurePriceLine(mainSeriesRef.current!, price, price >= updated.open);
+          }
+
+          // Volume bar
+          if (volumeSeriesRef.current) {
+            volumeSeriesRef.current.update({
+              time:  updated.time as Time,
+              value: updated.volume,
+              color: updated.close >= updated.open ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)",
+            });
+          }
+
+          // Auto-scroll when a new candle opens and user is at right edge
+          if (isNew && atRightEdgeRef.current) {
+            try { chartRef.current?.timeScale().scrollToRealTime(); } catch { /* */ }
+          }
+        } catch (err) {
+          console.warn("live trade chart update skipped", err);
+        }
+      },
+    );
+
+    return unsub;
+  }, [seedLoaded, symbol, interval, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Helpers (hoisted) ─────────────────────────────────────────
   function ensurePriceLine(series: ISeriesApi<SeriesType>, price: number, positive: boolean) {
