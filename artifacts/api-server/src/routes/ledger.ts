@@ -39,7 +39,7 @@ router.get("/ledger", requireAuth, async (req, res): Promise<void> => {
 
   const where = conditions.length === 1 ? conditions[0] : and(...conditions);
 
-  const [rows, [{ total }], coins, summaryRows] = await Promise.all([
+  const [rows, [{ total }], coins] = await Promise.all([
     db.select().from(walletLedgerTable)
       .where(where)
       .orderBy(desc(walletLedgerTable.createdAt))
@@ -48,15 +48,6 @@ router.get("/ledger", requireAuth, async (req, res): Promise<void> => {
     db.select({ total: count() }).from(walletLedgerTable).where(where),
 
     db.select({ id: coinsTable.id, symbol: coinsTable.symbol }).from(coinsTable),
-
-    db.select({
-      type: walletLedgerTable.type,
-      totalAmount: sql<string>`SUM(${walletLedgerTable.amount})`,
-      txCount: count(),
-    })
-      .from(walletLedgerTable)
-      .where(eq(walletLedgerTable.userId, userId))
-      .groupBy(walletLedgerTable.type),
   ]);
 
   const coinById = new Map(coins.map(c => [c.id, c.symbol]));
@@ -67,7 +58,6 @@ router.get("/ledger", requireAuth, async (req, res): Promise<void> => {
       type:          r.type,
       walletType:    r.walletType,
       coin:          coinById.get(r.coinId) ?? "?",
-      coinId:        r.coinId,
       amount:        parseFloat(r.amount),
       balanceBefore: parseFloat(r.balanceBefore),
       balanceAfter:  parseFloat(r.balanceAfter),
@@ -79,11 +69,6 @@ router.get("/ledger", requireAuth, async (req, res): Promise<void> => {
     total,
     limit,
     offset,
-    summary: summaryRows.map(r => ({
-      type:        r.type,
-      totalAmount: parseFloat(r.totalAmount ?? "0"),
-      txCount:     r.txCount,
-    })),
   });
 });
 

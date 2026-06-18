@@ -2,3 +2,4 @@
 - [ProDashboard audit findings](prodashboard-audit.md) — 4 bugs fixed in dashboard (navigation, INR pairs excluded, broken trade links, alert label).
 - [Portfolio PRO audit findings](portfolio-pro-audit.md) — 7 bugs fixed across PortfolioPro.tsx + portfolio-analytics.ts.
 - [Trading Bots audit findings](bots-audit.md) — 8 bugs fixed across Bots.tsx, bots.ts, bot-engine.ts.
+- [Wallet Ledger audit findings](ledger-audit.md) — 8 bugs fixed across Ledger.tsx and ledger.ts.

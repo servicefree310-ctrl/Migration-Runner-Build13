@@ -1,4 +1,5 @@
 import { useState, useCallback } from "react";
+import { toast } from "sonner";
 import { useQuery } from "@tanstack/react-query";
 import { get } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -35,7 +36,6 @@ type LedgerResponse = {
   total: number;
   limit: number;
   offset: number;
-  summary: { type: string; totalAmount: number; txCount: number }[];
 };
 
 type SummaryResponse = {
@@ -93,6 +93,7 @@ const TYPE_META: Record<string, { label: string; icon: React.ReactNode; tone: st
   futures_pnl:            { label: "Futures P&L",       icon: <TrendingUp     className="h-3.5 w-3.5" />, tone: "text-violet-400",  credit: null  },
   instruments_margin:     { label: "Futures Margin",    icon: <BarChart3      className="h-3.5 w-3.5" />, tone: "text-amber-400",   credit: false },
   instruments_pnl:        { label: "Instruments P&L",   icon: <TrendingUp     className="h-3.5 w-3.5" />, tone: "text-violet-400",  credit: null  },
+  trade_tds:              { label: "TDS Deducted",       icon: <ShieldCheck    className="h-3.5 w-3.5" />, tone: "text-amber-400",   credit: false },
 };
 
 const FILTER_TYPES = [
@@ -119,6 +120,7 @@ const FILTER_TYPES = [
   { value: "options_pnl",        label: "Options P&L"        },
   { value: "instruments_margin", label: "Futures Margin"     },
   { value: "instruments_pnl",   label: "Instruments P&L"    },
+  { value: "trade_tds",          label: "TDS Deducted"       },
   { value: "referral_bonus",     label: "Referral Bonus"     },
   { value: "admin_credit",       label: "Admin Credit"       },
   { value: "admin_debit",        label: "Admin Debit"        },
@@ -278,6 +280,8 @@ export default function LedgerPage() {
     queryKey: ["ledger-summary"],
     queryFn:  () => get("/ledger/summary"),
     enabled:  !!user,
+    staleTime: 20_000,
+    refetchInterval: 30_000,
   });
 
   const entries  = ledgerQ.data?.entries ?? [];
@@ -386,7 +390,7 @@ export default function LedgerPage() {
 
       doc.save(fileName);
     } catch (err) {
-      console.error("PDF generation failed:", err);
+      toast.error("PDF generation failed. Please try again.");
     } finally {
       setPdfLoading(false);
     }
@@ -440,10 +444,13 @@ export default function LedgerPage() {
       const a = document.createElement("a");
       a.href = url;
       a.download = fileName;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
+      toast.success("Ledger exported");
     } catch (err) {
-      console.error("CSV export failed:", err);
+      toast.error("CSV export failed. Please try again.");
     } finally {
       setCsvLoading(false);
     }
@@ -636,6 +643,17 @@ export default function LedgerPage() {
                     ))}
                   </tr>
                 ))
+              ) : ledgerQ.isError ? (
+                <tr>
+                  <td colSpan={8} className="py-16 text-center">
+                    <Info className="h-10 w-10 text-rose-400/60 mx-auto mb-3" />
+                    <div className="text-rose-400 text-sm font-medium">Failed to load ledger</div>
+                    <div className="text-muted-foreground text-xs mt-1 mb-4">Check your connection and try again</div>
+                    <Button variant="outline" size="sm" onClick={() => ledgerQ.refetch()}>
+                      <RefreshCw className="h-3.5 w-3.5 mr-1.5" /> Retry
+                    </Button>
+                  </td>
+                </tr>
               ) : entries.length === 0 ? (
                 <tr>
                   <td colSpan={8} className="py-16 text-center">
