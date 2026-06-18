@@ -86,8 +86,8 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <p>
           Higher trading and withdrawal limits, and certain products (e.g.
-          locked Earn, high-leverage futures), are gated behind higher KYC
-          tiers.
+          locked Earn, high-leverage futures, AI trading bots), are gated
+          behind higher KYC tiers.
         </p>
       </>
     ),
@@ -295,9 +295,9 @@ export default function Aml() {
     <LegalShell
       eyebrow="Legal"
       title="AML / KYC Policy"
-      subtitle="Our Anti-Money-Laundering and Know-Your-Customer programme — built around the Prevention of Money Laundering Act, 2002 and FIU-IND guidance for Virtual Digital Asset Service Providers."
-      effectiveDate="26 April 2026"
-      version="2.5"
+      subtitle="Our Anti-Money-Laundering and Know-Your-Customer programme — built around the Prevention of Money Laundering Act, 2002 and FIU-IND guidance for Virtual Digital Asset Service Providers operating in India."
+      effectiveDate="18 June 2026"
+      version="2.6"
       jurisdictionNote="India · PMLA 2002 · FIU-IND"
       sections={SECTIONS}
     />

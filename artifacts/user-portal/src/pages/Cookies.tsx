@@ -1,16 +1,23 @@
 import LegalShell, { type LegalSection } from "@/components/LegalShell";
 
 const COOKIE_TABLE: { name: string; provider: string; purpose: string; type: string; expires: string }[] = [
-  { name: "zbx_session", provider: "Zebvix (1st-party)", purpose: "Keeps you signed in", type: "Strictly necessary", expires: "Session" },
-  { name: "zbx_csrf", provider: "Zebvix (1st-party)", purpose: "CSRF protection on form submits", type: "Strictly necessary", expires: "Session" },
-  { name: "zbx_locale", provider: "Zebvix (1st-party)", purpose: "Remembers your language", type: "Functional", expires: "1 year" },
-  { name: "zbx_theme", provider: "Zebvix (1st-party)", purpose: "Remembers light/dark theme", type: "Functional", expires: "1 year" },
-  { name: "zbx_market_pref", provider: "Zebvix (1st-party)", purpose: "Last viewed market & layout", type: "Functional", expires: "90 days" },
-  { name: "zbx_cookie_consent", provider: "Zebvix (1st-party)", purpose: "Stores your cookie consent choices", type: "Strictly necessary", expires: "12 months" },
-  { name: "_ga, _ga_*", provider: "Google Analytics 4", purpose: "Aggregated, anonymised usage analytics", type: "Analytics (opt-in)", expires: "Up to 2 years" },
-  { name: "intercom-*", provider: "Intercom", purpose: "Live-chat support widget state", type: "Functional", expires: "Up to 9 months" },
-  { name: "cf_clearance, __cf_bm", provider: "Cloudflare", purpose: "Bot mitigation & DDoS protection", type: "Strictly necessary", expires: "30 minutes – 1 year" },
+  { name: "zbx_session",       provider: "Zebvix (1st-party)",  purpose: "Keeps you signed in",                         type: "Strictly necessary", expires: "Session" },
+  { name: "zbx_csrf",          provider: "Zebvix (1st-party)",  purpose: "CSRF protection on form submits",              type: "Strictly necessary", expires: "Session" },
+  { name: "zbx_locale",        provider: "Zebvix (1st-party)",  purpose: "Remembers your language preference",           type: "Functional",         expires: "1 year" },
+  { name: "zbx_theme",         provider: "Zebvix (1st-party)",  purpose: "Remembers light/dark theme",                   type: "Functional",         expires: "1 year" },
+  { name: "zbx_market_pref",   provider: "Zebvix (1st-party)",  purpose: "Last viewed market & chart layout",            type: "Functional",         expires: "90 days" },
+  { name: "zbx_cookie_consent",provider: "Zebvix (1st-party)",  purpose: "Stores your cookie consent choices",           type: "Strictly necessary", expires: "12 months" },
+  { name: "_ga, _ga_*",        provider: "Google Analytics 4",  purpose: "Aggregated, anonymised usage analytics",       type: "Analytics (opt-in)", expires: "Up to 2 years" },
+  { name: "intercom-*",        provider: "Intercom",            purpose: "Live-chat support widget state",               type: "Functional",         expires: "Up to 9 months" },
+  { name: "cf_clearance, __cf_bm", provider: "Cloudflare",      purpose: "Bot mitigation & DDoS protection",            type: "Strictly necessary", expires: "30 min – 1 year" },
 ];
+
+const TYPE_COLORS: Record<string, string> = {
+  "Strictly necessary": "bg-blue-500/10 text-blue-400 border border-blue-500/20",
+  "Functional":         "bg-violet-500/10 text-violet-400 border border-violet-500/20",
+  "Analytics (opt-in)": "bg-amber-500/10 text-amber-400 border border-amber-500/20",
+  "Marketing":          "bg-rose-500/10 text-rose-400 border border-rose-500/20",
+};
 
 const SECTIONS: LegalSection[] = [
   {
@@ -65,21 +72,23 @@ const SECTIONS: LegalSection[] = [
         </p>
         <h3>2. Functional</h3>
         <p>
-          Remember choices you make (language, theme, market layout) so the
-          Services work the way you expect on subsequent visits.
+          Remember choices you make (language, theme, market layout, chart
+          interval) so the Services work the way you expect on subsequent visits.
         </p>
         <h3>3. Analytics</h3>
         <p>
           Help us understand how the Services are used so we can fix bugs,
           measure performance, and prioritise improvements. Analytics
           cookies are set only with your consent and are configured to
-          minimise personal data collection (e.g. IP anonymisation).
+          minimise personal data collection (e.g. IP anonymisation,
+          session sampling).
         </p>
         <h3>4. Marketing</h3>
         <p>
           We do not currently use third-party marketing or advertising
           cookies on the Zebvix platform. If this changes, we will update
-          this Policy and request fresh consent.
+          this Policy and request fresh consent before setting any
+          marketing cookies.
         </p>
       </>
     ),
@@ -94,25 +103,29 @@ const SECTIONS: LegalSection[] = [
           vary slightly across sub-domains and over time as we update the
           platform.
         </p>
-        <div className="not-prose overflow-x-auto rounded-lg border border-border my-4">
-          <table className="w-full text-sm">
-            <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground">
+        <div className="not-prose overflow-x-auto rounded-xl border border-border my-4">
+          <table className="w-full text-sm min-w-[640px]">
+            <thead className="bg-muted/40 text-xs uppercase tracking-wider text-muted-foreground border-b border-border">
               <tr>
-                <th className="text-left font-semibold px-3 py-2.5">Name</th>
-                <th className="text-left font-semibold px-3 py-2.5">Provider</th>
-                <th className="text-left font-semibold px-3 py-2.5">Purpose</th>
-                <th className="text-left font-semibold px-3 py-2.5">Type</th>
-                <th className="text-left font-semibold px-3 py-2.5">Expires</th>
+                <th className="text-left font-semibold px-4 py-3">Name</th>
+                <th className="text-left font-semibold px-4 py-3">Provider</th>
+                <th className="text-left font-semibold px-4 py-3">Purpose</th>
+                <th className="text-left font-semibold px-4 py-3">Type</th>
+                <th className="text-left font-semibold px-4 py-3">Expires</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-border">
               {COOKIE_TABLE.map((c) => (
-                <tr key={c.name} className="hover:bg-accent/20">
-                  <td className="px-3 py-2.5 font-mono text-xs">{c.name}</td>
-                  <td className="px-3 py-2.5">{c.provider}</td>
-                  <td className="px-3 py-2.5 text-muted-foreground">{c.purpose}</td>
-                  <td className="px-3 py-2.5">{c.type}</td>
-                  <td className="px-3 py-2.5 text-muted-foreground whitespace-nowrap">{c.expires}</td>
+                <tr key={c.name} className="hover:bg-accent/20 transition-colors">
+                  <td className="px-4 py-3 font-mono text-xs text-foreground/80">{c.name}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{c.provider}</td>
+                  <td className="px-4 py-3 text-muted-foreground">{c.purpose}</td>
+                  <td className="px-4 py-3">
+                    <span className={`inline-block text-xs px-2 py-0.5 rounded-full font-medium ${TYPE_COLORS[c.type] ?? "bg-muted text-muted-foreground"}`}>
+                      {c.type}
+                    </span>
+                  </td>
+                  <td className="px-4 py-3 text-muted-foreground whitespace-nowrap text-xs">{c.expires}</td>
                 </tr>
               ))}
             </tbody>
@@ -166,7 +179,7 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <p>
           Blocking strictly-necessary cookies will break login, security
-          checks, and other core features.
+          checks, and other core features of the platform.
         </p>
       </>
     ),
@@ -195,7 +208,7 @@ const SECTIONS: LegalSection[] = [
           We may update this Policy from time to time to reflect new
           cookies or changes in the law. Material changes will be
           highlighted in-app and via email at least 14 days before they
-          take effect.
+          take effect. The cookie list is reviewed and published quarterly.
         </p>
       </>
     ),
@@ -206,7 +219,7 @@ const SECTIONS: LegalSection[] = [
     content: (
       <>
         <p>
-          Questions about cookies?{" "}
+          Questions about cookies or tracking?{" "}
           <a href="mailto:privacy@zebvix.com">privacy@zebvix.com</a> — or
           raise a request via the in-app{" "}
           <a href="/support">Support page</a>.
@@ -221,9 +234,9 @@ export default function Cookies() {
     <LegalShell
       eyebrow="Legal"
       title="Cookies Policy"
-      subtitle="How Zebvix uses cookies and similar technologies on the website, mobile apps, and APIs."
-      effectiveDate="26 April 2026"
-      version="1.4"
+      subtitle="How Zebvix uses cookies and similar technologies on the website, mobile apps, and APIs — including a full list of every cookie we set and how to control them."
+      effectiveDate="18 June 2026"
+      version="1.5"
       jurisdictionNote="India · DPDP Act 2023"
       sections={SECTIONS}
     />

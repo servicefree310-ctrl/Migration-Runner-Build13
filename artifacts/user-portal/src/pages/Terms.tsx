@@ -103,9 +103,9 @@ const SECTIONS: LegalSection[] = [
     content: (
       <>
         <p>
-          Zebvix provides spot trading, perpetual futures, conversion
-          (instant-buy), Earn, and related services. Each service may have
-          additional terms surfaced in-product.
+          Zebvix provides spot trading, perpetual futures, P2P trading, conversion
+          (instant-buy), AI auto-trading, copy trading, Earn, and related services.
+          Each service may have additional terms surfaced in-product.
         </p>
         <h3>Order execution</h3>
         <p>
@@ -121,6 +121,18 @@ const SECTIONS: LegalSection[] = [
           enforce dynamic margin requirements and reserve the right to
           reduce maximum leverage for any user, pair, or market condition,
           without prior notice, where required to maintain orderly markets.
+        </p>
+        <h3>AI auto-trading &amp; bots</h3>
+        <p>
+          Grid and DCA bots execute trades using your wallet funds. All bot
+          activity is your responsibility — bots are execution tools, not
+          investment advice. Past bot performance does not guarantee future returns.
+        </p>
+        <h3>P2P trading</h3>
+        <p>
+          Peer-to-peer trades are executed between users. Zebvix acts as an
+          escrow agent only — we are not a party to the underlying fiat
+          transaction and cannot reverse P2P bank transfers.
         </p>
       </>
     ),
@@ -188,7 +200,8 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <p>
           You should never trade with funds you cannot afford to lose. Where
-          uncertain, consult a SEBI-registered investment adviser.
+          uncertain, consult a SEBI-registered investment adviser. Full details
+          are in our <a href="/legal/risk">Risk Disclosure Statement</a>.
         </p>
       </>
     ),
@@ -387,9 +400,9 @@ export default function Terms() {
     <LegalShell
       eyebrow="Legal"
       title="Terms of Service"
-      subtitle="The agreement between you and Zebvix Technologies Pvt Ltd that governs your access to and use of the Zebvix Exchange platform."
-      effectiveDate="26 April 2026"
-      version="3.2"
+      subtitle="The binding agreement between you and Zebvix Technologies Pvt Ltd that governs your access to and use of the Zebvix Exchange platform, including spot trading, futures, P2P, AI bots, Earn, and all related services."
+      effectiveDate="18 June 2026"
+      version="3.3"
       jurisdictionNote="India · Muzaffarnagar, UP jurisdiction"
       sections={SECTIONS}
     />

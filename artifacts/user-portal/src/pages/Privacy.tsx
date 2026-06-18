@@ -18,8 +18,8 @@ const SECTIONS: LegalSection[] = [
           We are the <strong>Data Fiduciary</strong> in respect of your
           personal data under the <strong>Digital Personal Data Protection
           Act, 2023</strong> ("<strong>DPDP Act</strong>"). This Policy
-          should be read together with our Terms of Service and AML / KYC
-          Policy.
+          should be read together with our <a href="/legal/terms">Terms of Service</a> and{" "}
+          <a href="/legal/aml">AML / KYC Policy</a>.
         </p>
       </>
     ),
@@ -59,7 +59,7 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <h3>Transaction &amp; behavioural data</h3>
         <ul>
-          <li>Trade history, deposit/withdrawal records, P&amp;L, fees;</li>
+          <li>Trade history, deposit/withdrawal records, P&amp;L, fees, bot activity;</li>
           <li>On-chain wallet addresses you interact with on Zebvix L1 and supported chains;</li>
           <li>Device, browser, IP address, OS version, app version, language;</li>
           <li>Login times, sessions, 2FA events, and security logs.</li>
@@ -78,7 +78,7 @@ const SECTIONS: LegalSection[] = [
     content: (
       <>
         <ul>
-          <li><strong>Provide the Services</strong> — open accounts, execute orders, settle deposits/withdrawals, calculate fees;</li>
+          <li><strong>Provide the Services</strong> — open accounts, execute orders, settle deposits/withdrawals, run bots, calculate fees;</li>
           <li><strong>Comply with law</strong> — KYC, AML, sanctions screening, transaction monitoring, regulatory reporting (FIU-IND, RBI, CBDT);</li>
           <li><strong>Security &amp; fraud prevention</strong> — detect unauthorised access, suspicious trading, account takeover, social-engineering attacks;</li>
           <li><strong>Customer support</strong> — answer your questions and resolve issues;</li>
@@ -218,6 +218,9 @@ const SECTIONS: LegalSection[] = [
           <li><strong>Analytics</strong> — measure usage so we can improve the product (you can opt out);</li>
           <li><strong>Marketing</strong> — only set with your explicit consent.</li>
         </ul>
+        <p>
+          For the full list of cookies we set, see our <a href="/legal/cookies">Cookies Policy</a>.
+        </p>
       </>
     ),
   },
@@ -295,9 +298,9 @@ export default function Privacy() {
     <LegalShell
       eyebrow="Legal"
       title="Privacy Policy"
-      subtitle="How Zebvix collects, uses, shares, stores and protects your personal data — written for the India DPDP Act, 2023."
-      effectiveDate="26 April 2026"
-      version="4.0"
+      subtitle="How Zebvix collects, uses, shares, stores and protects your personal data — written for the India Digital Personal Data Protection Act, 2023 and all applicable Indian privacy laws."
+      effectiveDate="18 June 2026"
+      version="4.1"
       jurisdictionNote="India · DPDP Act 2023"
       sections={SECTIONS}
     />

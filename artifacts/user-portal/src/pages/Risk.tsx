@@ -22,8 +22,7 @@ const SECTIONS: LegalSection[] = [
         </ul>
         <p>
           You should never trade with money you cannot afford to lose.
-          Where you are uncertain, consult a SEBI-registered investment
-          adviser.
+          Where you are uncertain, consult a SEBI-registered investment adviser.
         </p>
       </>
     ),
@@ -36,11 +35,11 @@ const SECTIONS: LegalSection[] = [
         <p>
           Zebvix is a <strong>technology platform</strong>. Nothing on the
           platform — including market data, research notes, AI assistant
-          replies, push notifications, or product descriptions — is
-          investment advice, a recommendation, an offer, or a solicitation
-          to buy or sell any asset. All trading decisions are entirely
-          your own. We do not assess the suitability of any product for
-          you.
+          replies, push notifications, bot performance figures, or product
+          descriptions — is investment advice, a recommendation, an offer,
+          or a solicitation to buy or sell any asset. All trading decisions
+          are entirely your own. We do not assess the suitability of any
+          product for you.
         </p>
       </>
     ),
@@ -81,6 +80,25 @@ const SECTIONS: LegalSection[] = [
           <li>You may lose more than your initial margin if liquidations cannot complete in time during extreme moves (auto-deleveraging may apply);</li>
           <li>Funding rates are paid between long and short holders periodically and can erode returns;</li>
           <li>We may reduce maximum leverage, raise margin requirements, or pause new positions during periods of market stress without prior notice.</li>
+        </ul>
+      </>
+    ),
+  },
+  {
+    id: "bots-ai",
+    title: "AI trading bots & automated strategies",
+    content: (
+      <>
+        <p>
+          Grid and DCA bots execute real trades with your wallet funds. By
+          running a bot you understand and accept that:
+        </p>
+        <ul>
+          <li>Bots execute trades automatically — they do not pause if the market moves sharply against the strategy;</li>
+          <li>Past performance of any bot strategy does not guarantee future results;</li>
+          <li>Bot trades are subject to trading fees, price slippage, and market impact;</li>
+          <li>You remain fully responsible for all bot activity and its tax and regulatory implications;</li>
+          <li>We recommend starting with small allocations until you understand the strategy's behaviour.</li>
         </ul>
       </>
     ),
@@ -141,6 +159,30 @@ const SECTIONS: LegalSection[] = [
     ),
   },
   {
+    id: "p2p",
+    title: "P2P trading risk",
+    content: (
+      <>
+        <p>
+          In P2P trades, you transact directly with another user. Zebvix
+          acts as escrow agent only and is not party to the fiat payment.
+          Risks include:
+        </p>
+        <ul>
+          <li>Counterparty failing to complete the fiat transfer;</li>
+          <li>Fraudulent payment receipts or chargeback schemes;</li>
+          <li>Price risk during the escrow window;</li>
+          <li>Delays in dispute resolution (typically 24–72 hours).</li>
+        </ul>
+        <p>
+          Only release escrowed crypto after you have independently
+          verified receipt of the fiat payment in your bank account.
+          Never release based on screenshots alone.
+        </p>
+      </>
+    ),
+  },
+  {
     id: "operational",
     title: "Platform availability & operational risk",
     content: (
@@ -186,7 +228,7 @@ const SECTIONS: LegalSection[] = [
         <ul>
           <li><strong>Section 115BBH, Income-tax Act, 1961</strong> — gains on transfer of VDAs are taxed at a flat <strong>30%</strong> (plus surcharge and cess), with no deductions other than cost of acquisition and no set-off of losses against other income;</li>
           <li><strong>Section 194S, Income-tax Act, 1961</strong> — <strong>1% TDS</strong> applies to the consideration for the transfer of a VDA above the prescribed threshold;</li>
-          <li>Tax treatment of staking, airdrops, and free tokens may differ. You are responsible for your own tax filings.</li>
+          <li>Tax treatment of staking, airdrops, bot profits, and free tokens may differ. You are responsible for your own tax filings.</li>
         </ul>
         <p>
           Non-residents should consult their own tax advisers. We provide
@@ -224,7 +266,7 @@ const SECTIONS: LegalSection[] = [
           <li>Zebvix staff will <strong>never</strong> ask for your password, 2FA codes, withdrawal OTPs, or private keys;</li>
           <li>Always check the URL — our official domain is <strong>zebvix.com</strong>;</li>
           <li>Always enable 2FA, use a hardware key where possible, and verify withdrawal addresses character by character;</li>
-          <li>Beware of "help" via Telegram, X (Twitter) DMs, or WhatsApp — open a real ticket on our Support page instead.</li>
+          <li>Beware of "help" via Telegram, X (Twitter) DMs, or WhatsApp — open a real ticket on our <a href="/support">Support page</a> instead.</li>
         </ul>
       </>
     ),
@@ -268,8 +310,7 @@ const SECTIONS: LegalSection[] = [
           By continuing to use the Services, you confirm that you have
           read, understood, and accepted the risks described in this
           document and in our <a href="/legal/terms">Terms of Service</a>.
-          Crypto trading is a personal financial decision. Make it
-          carefully.
+          Crypto trading is a personal financial decision. Make it carefully.
         </p>
       </>
     ),
@@ -281,9 +322,9 @@ export default function Risk() {
     <LegalShell
       eyebrow="Legal"
       title="Risk Disclosure Statement"
-      subtitle="A plain-language summary of the material risks of using the Zebvix Exchange platform. Not exhaustive — read alongside the Terms of Service and AML / KYC Policy."
-      effectiveDate="26 April 2026"
-      version="2.1"
+      subtitle="A plain-language summary of the material risks of using the Zebvix Exchange platform — covering spot trading, futures, P2P, AI bots, and Earn products. Not exhaustive. Read alongside our Terms of Service."
+      effectiveDate="18 June 2026"
+      version="2.2"
       jurisdictionNote="India · For information only"
       sections={SECTIONS}
     />
