@@ -140,7 +140,7 @@ function StatCounter({ label, target, prefix = "", suffix = "" }: {
       <span className="text-3xl md:text-4xl font-black tabular-nums bg-gradient-to-r from-amber-400 to-yellow-300 bg-clip-text text-transparent">
         {prefix}{display}{suffix}
       </span>
-      <span className="text-xs text-zinc-400 font-medium uppercase tracking-wider">{label}</span>
+      <span className="text-xs text-muted-foreground font-medium uppercase tracking-wider">{label}</span>
     </div>
   );
 }
@@ -148,7 +148,7 @@ function StatCounter({ label, target, prefix = "", suffix = "" }: {
 // ── Platform icon helper ───────────────────────────────────────────────────────
 function PlatformIcon({ platform, size = 4 }: { platform: string; size?: number }) {
   const p = PLATFORMS.find((x) => x.value === platform.toLowerCase());
-  if (!p) return <Globe className={`h-${size} w-${size} text-zinc-400`} />;
+  if (!p) return <Globe className={`h-${size} w-${size} text-muted-foreground`} />;
   return <p.icon className={`h-${size} w-${size} ${p.color}`} />;
 }
 
@@ -168,8 +168,8 @@ function GlowCard({ children, className, gold = false }: { children: React.React
     <div className={cn(
       "relative rounded-2xl border p-px transition-all duration-300",
       gold
-        ? "border-amber-500/40 bg-gradient-to-br from-amber-500/20 via-zinc-900 to-zinc-900 shadow-[0_0_24px_rgba(245,158,11,0.12)] hover:shadow-[0_0_36px_rgba(245,158,11,0.22)]"
-        : "border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-zinc-900 to-zinc-900 shadow-[0_0_20px_rgba(16,185,129,0.08)] hover:shadow-[0_0_32px_rgba(16,185,129,0.18)]",
+        ? "border-amber-500/40 bg-gradient-to-br from-amber-500/20 via-card to-card shadow-[0_0_24px_rgba(245,158,11,0.12)] hover:shadow-[0_0_36px_rgba(245,158,11,0.22)]"
+        : "border-emerald-500/25 bg-gradient-to-br from-emerald-500/10 via-card to-card shadow-[0_0_20px_rgba(16,185,129,0.08)] hover:shadow-[0_0_32px_rgba(16,185,129,0.18)]",
       className,
     )}>
       <div className="rounded-2xl h-full">{children}</div>
@@ -180,9 +180,9 @@ function GlowCard({ children, className, gold = false }: { children: React.React
 // ── Rank medal ─────────────────────────────────────────────────────────────────
 function Medal({ rank }: { rank: number }) {
   if (rank === 1) return <Crown className="h-4 w-4 text-amber-400" />;
-  if (rank === 2) return <Trophy className="h-4 w-4 text-zinc-300" />;
+  if (rank === 2) return <Trophy className="h-4 w-4 text-foreground/70" />;
   if (rank === 3) return <Award className="h-4 w-4 text-orange-400" />;
-  return <span className="text-xs font-bold text-zinc-500 w-4 text-center">#{rank}</span>;
+  return <span className="text-xs font-bold text-muted-foreground w-4 text-center">#{rank}</span>;
 }
 
 // ── Page ──────────────────────────────────────────────────────────────────────
@@ -243,8 +243,7 @@ export default function CreatorRewards() {
 
   return (
     <div
-      className="min-h-screen bg-[#080808] text-white"
-      style={{ fontFamily: "'Inter', sans-serif" }}
+      className="min-h-screen bg-background text-foreground"
     >
 
       {/* ── Hero ──────────────────────────────────────────────────────────── */}
@@ -275,14 +274,14 @@ export default function CreatorRewards() {
             </span>{" "}
             with Zebvix.
           </h1>
-          <p className="text-base md:text-xl text-zinc-400 max-w-2xl mx-auto mb-8 leading-relaxed">
+          <p className="text-base md:text-xl text-muted-foreground max-w-2xl mx-auto mb-8 leading-relaxed">
             Record a short video about Zebvix, post it on YouTube Shorts, Instagram Reels, Facebook Reels, or X,
             then submit the link — and earn USDT after approval.
           </p>
 
           <div className="flex flex-wrap justify-center gap-3 mb-10">
             {PLATFORMS.map((p) => (
-              <div key={p.value} className="flex items-center gap-2 rounded-full border border-zinc-700/60 bg-zinc-900/60 px-4 py-2 text-sm font-medium">
+              <div key={p.value} className="flex items-center gap-2 rounded-full border border-border/60 bg-card/60 px-4 py-2 text-sm font-medium">
                 <p.icon className={`h-4 w-4 ${p.color}`} />
                 {p.label}
               </div>
@@ -311,16 +310,16 @@ export default function CreatorRewards() {
             {STEPS.map((step, i) => (
               <div key={i} className="relative flex flex-col items-center text-center gap-3">
                 <div className={`relative h-[84px] w-[84px] rounded-2xl bg-gradient-to-br ${step.color} p-[1px] flex-shrink-0 shadow-lg`}>
-                  <div className="h-full w-full rounded-2xl bg-zinc-900 flex items-center justify-center">
-                    <step.icon className="h-8 w-8 text-white" />
+                  <div className="h-full w-full rounded-2xl bg-card flex items-center justify-center">
+                    <step.icon className="h-8 w-8 text-foreground" />
                   </div>
-                  <span className="absolute -top-2 -right-2 h-5 w-5 rounded-full bg-zinc-800 border border-zinc-700 text-[10px] font-bold text-zinc-300 flex items-center justify-center">
+                  <span className="absolute -top-2 -right-2 h-5 w-5 rounded-full bg-muted border border-border text-[10px] font-bold text-foreground/70 flex items-center justify-center">
                     {i + 1}
                   </span>
                 </div>
                 <div>
-                  <div className="text-sm font-bold text-white mb-1">{step.title}</div>
-                  <div className="text-xs text-zinc-500 leading-relaxed">{step.body}</div>
+                  <div className="text-sm font-bold text-foreground mb-1">{step.title}</div>
+                  <div className="text-xs text-muted-foreground leading-relaxed">{step.body}</div>
                 </div>
               </div>
             ))}
@@ -343,9 +342,9 @@ export default function CreatorRewards() {
                 <Video className="h-8 w-8 text-black" />
               </div>
               <div>
-                <div className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-1">Creator Reward</div>
+                <div className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Creator Reward</div>
                 <div className="text-4xl font-black text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.6)]">10 USDT</div>
-                <div className="text-xs text-zinc-400 mt-1">Per approved video</div>
+                <div className="text-xs text-muted-foreground mt-1">Per approved video</div>
               </div>
             </div>
           </GlowCard>
@@ -357,22 +356,22 @@ export default function CreatorRewards() {
                 <Users className="h-8 w-8 text-black" />
               </div>
               <div>
-                <div className="text-xs text-zinc-500 uppercase tracking-widest font-semibold mb-1">Referral Reward</div>
+                <div className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Referral Reward</div>
                 <div className="text-4xl font-black text-emerald-400 drop-shadow-[0_0_16px_rgba(16,185,129,0.6)]">15 USDT</div>
-                <div className="text-xs text-zinc-400 mt-1">Per referred user who completes KYC + first trade</div>
+                <div className="text-xs text-muted-foreground mt-1">Per referred user who completes KYC + first trade</div>
               </div>
             </div>
           </GlowCard>
         </div>
 
         {/* Bonus milestones */}
-        <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-6">
+        <div className="rounded-2xl border border-border/80 bg-card/50 p-6">
           <div className="flex items-center gap-2 mb-5">
             <Flame className="h-5 w-5 text-amber-400" />
             <span className="font-bold">Bonus Rewards — as views grow</span>
             <Tooltip>
               <TooltipTrigger>
-                <Info className="h-4 w-4 text-zinc-600 cursor-help" />
+                <Info className="h-4 w-4 text-muted-foreground/60 cursor-help" />
               </TooltipTrigger>
               <TooltipContent side="right" className="max-w-xs text-xs">
                 Bonuses are paid once per milestone per video, credited automatically when our system detects the view count crossing the threshold.
@@ -391,7 +390,7 @@ export default function CreatorRewards() {
                   "h-6 w-6 mx-auto mb-2",
                   i === 0 ? "text-amber-400" : i === 1 ? "text-yellow-300" : "text-emerald-400",
                 )} />
-                <div className="text-xs text-zinc-500 mb-0.5 uppercase tracking-wider">{m.label}</div>
+                <div className="text-xs text-muted-foreground mb-0.5 uppercase tracking-wider">{m.label}</div>
                 <div className={cn(
                   "text-2xl font-black",
                   i === 0 ? "text-amber-400" : i === 1 ? "text-yellow-300" : "text-emerald-400",
@@ -401,16 +400,16 @@ export default function CreatorRewards() {
           </div>
           {/* progress bar illustration */}
           <div className="mt-5">
-            <div className="flex justify-between text-[10px] text-zinc-600 mb-1.5">
+            <div className="flex justify-between text-[10px] text-muted-foreground/60 mb-1.5">
               <span>0</span><span>1K</span><span>100K</span><span>1M views</span>
             </div>
-            <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
+            <div className="h-2 rounded-full bg-muted overflow-hidden">
               <div
                 className="h-full rounded-full bg-gradient-to-r from-amber-500 via-yellow-400 to-emerald-500 animate-pulse"
                 style={{ width: "62%" }}
               />
             </div>
-            <div className="text-[10px] text-zinc-600 mt-1 text-center">View count tracked daily via platform APIs</div>
+            <div className="text-[10px] text-muted-foreground/60 mt-1 text-center">View count tracked daily via platform APIs</div>
           </div>
         </div>
       </section>
@@ -418,7 +417,7 @@ export default function CreatorRewards() {
       {/* ── Main content — Tabs ──────────────────────────────────────────── */}
       <section className="container mx-auto max-w-6xl px-4 pb-16">
         <Tabs defaultValue="submit">
-          <TabsList className="bg-zinc-900 border border-zinc-800 p-1 rounded-xl mb-8 grid grid-cols-3 max-w-lg">
+          <TabsList className="bg-card border border-border p-1 rounded-xl mb-8 grid grid-cols-3 max-w-lg">
             <TabsTrigger value="submit"  className="rounded-lg data-[state=active]:bg-amber-500 data-[state=active]:text-black font-semibold text-sm">
               <Send className="h-3.5 w-3.5 mr-1.5" /> Submit
             </TabsTrigger>
@@ -434,14 +433,14 @@ export default function CreatorRewards() {
           <TabsContent value="submit">
             <div className="grid lg:grid-cols-[1fr_380px] gap-8">
               {/* Form */}
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-7 space-y-6">
+              <div className="rounded-2xl border border-border/80 bg-card/50 p-7 space-y-6">
                 <div className="flex items-center gap-3 mb-1">
                   <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-400 flex items-center justify-center shrink-0">
                     <Send className="h-4 w-4 text-black" />
                   </div>
                   <div>
                     <h2 className="font-bold text-base">Submit Your Video</h2>
-                    <p className="text-xs text-zinc-500">All fields required. Review takes up to 48 hours.</p>
+                    <p className="text-xs text-muted-foreground">All fields required. Review takes up to 48 hours.</p>
                   </div>
                 </div>
 
@@ -460,14 +459,14 @@ export default function CreatorRewards() {
 
                 {/* Platform */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Video Platform *</Label>
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Video Platform *</Label>
                   <Select value={platform} onValueChange={setPlatform} disabled={!user}>
-                    <SelectTrigger className="bg-zinc-800/60 border-zinc-700 text-white rounded-xl h-11">
+                    <SelectTrigger className="bg-muted/60 border-border text-foreground rounded-xl h-11">
                       <SelectValue placeholder="Select platform…" />
                     </SelectTrigger>
-                    <SelectContent className="bg-zinc-900 border-zinc-700 rounded-xl">
+                    <SelectContent className="bg-card border-border rounded-xl">
                       {PLATFORMS.map((p) => (
-                        <SelectItem key={p.value} value={p.value} className="cursor-pointer focus:bg-zinc-800">
+                        <SelectItem key={p.value} value={p.value} className="cursor-pointer focus:bg-muted">
                           <div className="flex items-center gap-2">
                             <p.icon className={`h-4 w-4 ${p.color}`} />
                             {p.label}
@@ -480,33 +479,33 @@ export default function CreatorRewards() {
 
                 {/* Video URL */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Video URL *</Label>
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Video URL *</Label>
                   <Input
                     value={videoUrl}
                     onChange={(e) => setVideoUrl(e.target.value)}
                     placeholder="https://youtube.com/shorts/…"
                     disabled={!user}
-                    className="bg-zinc-800/60 border-zinc-700 text-white placeholder:text-zinc-600 rounded-xl h-11"
+                    className="bg-muted/60 border-border text-foreground placeholder:text-muted-foreground/60 rounded-xl h-11"
                   />
-                  <p className="text-[11px] text-zinc-600">Paste the direct public link to your video post.</p>
+                  <p className="text-[11px] text-muted-foreground/60">Paste the direct public link to your video post.</p>
                 </div>
 
                 {/* Title */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Video Title *</Label>
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Video Title *</Label>
                   <Input
                     value={title}
                     onChange={(e) => setTitle(e.target.value)}
                     placeholder="My Zebvix trading journey…"
                     maxLength={120}
                     disabled={!user}
-                    className="bg-zinc-800/60 border-zinc-700 text-white placeholder:text-zinc-600 rounded-xl h-11"
+                    className="bg-muted/60 border-border text-foreground placeholder:text-muted-foreground/60 rounded-xl h-11"
                   />
                 </div>
 
                 {/* Description */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">Description *</Label>
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">Description *</Label>
                   <Textarea
                     value={description}
                     onChange={(e) => setDescription(e.target.value)}
@@ -514,9 +513,9 @@ export default function CreatorRewards() {
                     rows={3}
                     maxLength={500}
                     disabled={!user}
-                    className="bg-zinc-800/60 border-zinc-700 text-white placeholder:text-zinc-600 rounded-xl resize-none"
+                    className="bg-muted/60 border-border text-foreground placeholder:text-muted-foreground/60 rounded-xl resize-none"
                   />
-                  <div className="flex justify-between text-[11px] text-zinc-600">
+                  <div className="flex justify-between text-[11px] text-muted-foreground/60">
                     <span>{description.length < 20 ? `${20 - description.length} more chars needed` : "✓ Good"}</span>
                     <span>{description.length}/500</span>
                   </div>
@@ -524,18 +523,18 @@ export default function CreatorRewards() {
 
                 {/* Screenshot URL */}
                 <div className="space-y-1.5">
-                  <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">
+                  <Label className="text-xs text-muted-foreground uppercase tracking-wider font-semibold">
                     Screenshot URL
-                    <span className="ml-1 text-zinc-600 normal-case font-normal">(optional)</span>
+                    <span className="ml-1 text-muted-foreground/60 normal-case font-normal">(optional)</span>
                   </Label>
                   <Input
                     value={screenshotUrl}
                     onChange={(e) => setScreenshotUrl(e.target.value)}
                     placeholder="https://i.imgur.com/your-screenshot.jpg"
                     disabled={!user}
-                    className="bg-zinc-800/60 border-zinc-700 text-white placeholder:text-zinc-600 rounded-xl h-11"
+                    className="bg-muted/60 border-border text-foreground placeholder:text-muted-foreground/60 rounded-xl h-11"
                   />
-                  <p className="text-[11px] text-zinc-600">Upload your thumbnail/screenshot to Imgur or any image host and paste the link.</p>
+                  <p className="text-[11px] text-muted-foreground/60">Upload your thumbnail/screenshot to Imgur or any image host and paste the link.</p>
                 </div>
 
                 <Button
@@ -545,7 +544,7 @@ export default function CreatorRewards() {
                     "w-full h-12 text-sm font-bold rounded-xl transition-all",
                     canSubmit && user
                       ? "bg-gradient-to-r from-amber-500 to-yellow-400 text-black hover:from-amber-400 hover:to-yellow-300 shadow-[0_0_24px_rgba(245,158,11,0.4)] hover:shadow-[0_0_36px_rgba(245,158,11,0.55)]"
-                      : "bg-zinc-800 text-zinc-600 cursor-not-allowed",
+                      : "bg-muted text-muted-foreground/60 cursor-not-allowed",
                   )}
                 >
                   {submitMutation.isPending ? (
@@ -560,38 +559,38 @@ export default function CreatorRewards() {
               <div className="space-y-5">
                 {/* User stats if logged in */}
                 {user && (
-                  <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5 space-y-4">
+                  <div className="rounded-2xl border border-border/80 bg-card/50 p-5 space-y-4">
                     <div className="flex items-center gap-2 text-sm font-semibold">
                       <Star className="h-4 w-4 text-amber-400" /> Your Stats
                     </div>
                     <div className="grid grid-cols-3 gap-3 text-center">
                       <div>
                         <div className="text-2xl font-black text-amber-400">{totalRewards}</div>
-                        <div className="text-[10px] text-zinc-500 uppercase tracking-wider">USDT earned</div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider">USDT earned</div>
                       </div>
                       <div>
                         <div className="text-2xl font-black text-emerald-400">{approvedCount}</div>
-                        <div className="text-[10px] text-zinc-500 uppercase tracking-wider">Approved</div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider">Approved</div>
                       </div>
                       <div>
                         <div className="text-2xl font-black text-blue-400">{pendingCount}</div>
-                        <div className="text-[10px] text-zinc-500 uppercase tracking-wider">Pending</div>
+                        <div className="text-[10px] text-muted-foreground uppercase tracking-wider">Pending</div>
                       </div>
                     </div>
                     {approvedCount > 0 && (
-                      <Progress value={Math.min((totalRewards / 500) * 100, 100)} className="h-1.5 bg-zinc-800" />
+                      <Progress value={Math.min((totalRewards / 500) * 100, 100)} className="h-1.5 bg-muted" />
                     )}
                   </div>
                 )}
 
                 {/* Rules */}
-                <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-5">
+                <div className="rounded-2xl border border-border/80 bg-card/50 p-5">
                   <div className="flex items-center gap-2 text-sm font-semibold mb-4">
                     <Shield className="h-4 w-4 text-emerald-400" /> Submission Rules
                   </div>
                   <ul className="space-y-2.5">
                     {RULES.map((rule, i) => (
-                      <li key={i} className="flex items-start gap-2.5 text-xs text-zinc-400 leading-relaxed">
+                      <li key={i} className="flex items-start gap-2.5 text-xs text-muted-foreground leading-relaxed">
                         <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500 shrink-0 mt-0.5" />
                         {rule}
                       </li>
@@ -604,7 +603,7 @@ export default function CreatorRewards() {
                   <div className="flex items-center gap-2 text-sm font-semibold text-amber-400 mb-3">
                     <Zap className="h-4 w-4" /> Pro tips
                   </div>
-                  <ul className="space-y-2 text-xs text-zinc-500">
+                  <ul className="space-y-2 text-xs text-muted-foreground">
                     <li className="flex items-start gap-2"><ChevronRight className="h-3 w-3 text-amber-500 mt-0.5 shrink-0" />Use good lighting & clear audio for faster approval</li>
                     <li className="flex items-start gap-2"><ChevronRight className="h-3 w-3 text-amber-500 mt-0.5 shrink-0" />Include your referral link in the video description</li>
                     <li className="flex items-start gap-2"><ChevronRight className="h-3 w-3 text-amber-500 mt-0.5 shrink-0" />Trending formats: tutorials, P&L reveals, feature walkthroughs</li>
@@ -618,31 +617,31 @@ export default function CreatorRewards() {
           {/* ── Submission history ───────────────────────────────────────── */}
           <TabsContent value="history">
             {!user ? (
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-12 text-center">
-                <Video className="h-12 w-12 text-zinc-700 mx-auto mb-4" />
-                <div className="font-semibold text-zinc-400 mb-2">Sign in to view your submissions</div>
-                <div className="text-sm text-zinc-600 mb-6">Your submission history and reward status will appear here.</div>
+              <div className="rounded-2xl border border-border/80 bg-card/50 p-12 text-center">
+                <Video className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
+                <div className="font-semibold text-muted-foreground mb-2">Sign in to view your submissions</div>
+                <div className="text-sm text-muted-foreground/60 mb-6">Your submission history and reward status will appear here.</div>
                 <Link href="/login"><Button className="bg-amber-500 hover:bg-amber-400 text-black font-bold">Log in</Button></Link>
               </div>
             ) : subLoading ? (
               <div className="space-y-3">
-                {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-14 w-full rounded-xl bg-zinc-800" />)}
+                {[...Array(4)].map((_, i) => <Skeleton key={i} className="h-14 w-full rounded-xl bg-muted" />)}
               </div>
             ) : !submissions || submissions.length === 0 ? (
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 p-12 text-center">
-                <Play className="h-12 w-12 text-zinc-700 mx-auto mb-4" />
-                <div className="font-semibold text-zinc-400 mb-1">No submissions yet</div>
-                <div className="text-sm text-zinc-600">Create your first video and submit it to start earning!</div>
+              <div className="rounded-2xl border border-border/80 bg-card/50 p-12 text-center">
+                <Play className="h-12 w-12 text-muted-foreground/50 mx-auto mb-4" />
+                <div className="font-semibold text-muted-foreground mb-1">No submissions yet</div>
+                <div className="text-sm text-muted-foreground/60">Create your first video and submit it to start earning!</div>
               </div>
             ) : (
-              <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 overflow-hidden">
-                <div className="p-5 border-b border-zinc-800 flex items-center justify-between">
+              <div className="rounded-2xl border border-border/80 bg-card/50 overflow-hidden">
+                <div className="p-5 border-b border-border flex items-center justify-between">
                   <span className="font-semibold text-sm">{submissions.length} submission{submissions.length !== 1 ? "s" : ""}</span>
-                  <span className="text-xs text-zinc-500">Total earned: <strong className="text-amber-400">{totalRewards} USDT</strong></span>
+                  <span className="text-xs text-muted-foreground">Total earned: <strong className="text-amber-400">{totalRewards} USDT</strong></span>
                 </div>
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-zinc-800/60 text-[11px] uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
+                    <thead className="bg-muted/60 text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border">
                       <tr>
                         <th className="text-left px-5 py-3 font-semibold">Platform</th>
                         <th className="text-left px-5 py-3 font-semibold">Video</th>
@@ -652,22 +651,22 @@ export default function CreatorRewards() {
                         <th className="text-right px-5 py-3 font-semibold">Submitted</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-800/60">
+                    <tbody className="divide-y divide-border/60">
                       {submissions.map((s) => {
                         const st = STATUS_MAP[s.status] ?? STATUS_MAP.pending;
                         return (
-                          <tr key={s.id} className="hover:bg-zinc-800/30 transition-colors">
+                          <tr key={s.id} className="hover:bg-muted/30 transition-colors">
                             <td className="px-5 py-4">
                               <PlatformIcon platform={s.platform} />
                             </td>
                             <td className="px-5 py-4 max-w-[200px]">
                               <a href={s.videoUrl} target="_blank" rel="noopener noreferrer"
-                                className="flex items-center gap-1 text-zinc-300 hover:text-amber-400 transition-colors font-medium truncate text-xs">
+                                className="flex items-center gap-1 text-foreground/70 hover:text-amber-400 transition-colors font-medium truncate text-xs">
                                 <ExternalLink className="h-3 w-3 shrink-0" />
                                 {s.title}
                               </a>
                             </td>
-                            <td className="px-5 py-4 text-right text-zinc-400 font-mono text-xs">
+                            <td className="px-5 py-4 text-right text-muted-foreground font-mono text-xs">
                               <span className="flex items-center justify-end gap-1">
                                 <Eye className="h-3 w-3" />{fmtViews(s.views)}
                               </span>
@@ -681,10 +680,10 @@ export default function CreatorRewards() {
                               {s.reward > 0 ? (
                                 <span className="text-emerald-400">+{s.reward} USDT</span>
                               ) : (
-                                <span className="text-zinc-600">—</span>
+                                <span className="text-muted-foreground/60">—</span>
                               )}
                             </td>
-                            <td className="px-5 py-4 text-right text-zinc-600 text-xs">
+                            <td className="px-5 py-4 text-right text-muted-foreground/60 text-xs">
                               <span className="flex items-center justify-end gap-1">
                                 <Clock className="h-3 w-3" />{fmtDate(s.createdAt)}
                               </span>
@@ -701,29 +700,29 @@ export default function CreatorRewards() {
 
           {/* ── Leaderboard ──────────────────────────────────────────────── */}
           <TabsContent value="leaderboard">
-            <div className="rounded-2xl border border-zinc-800/80 bg-zinc-900/50 overflow-hidden">
-              <div className="p-6 border-b border-zinc-800 bg-gradient-to-r from-amber-500/5 to-transparent">
+            <div className="rounded-2xl border border-border/80 bg-card/50 overflow-hidden">
+              <div className="p-6 border-b border-border bg-gradient-to-r from-amber-500/5 to-transparent">
                 <div className="flex items-center gap-3">
                   <div className="h-10 w-10 rounded-xl bg-gradient-to-br from-amber-500 to-yellow-400 flex items-center justify-center shadow-[0_0_20px_rgba(245,158,11,0.3)]">
                     <Crown className="h-5 w-5 text-black" />
                   </div>
                   <div>
                     <h2 className="font-bold">Top Creators This Month</h2>
-                    <p className="text-xs text-zinc-500">Rankings reset on 1st of each month · June 2026</p>
+                    <p className="text-xs text-muted-foreground">Rankings reset on 1st of each month · June 2026</p>
                   </div>
                 </div>
               </div>
 
               {/* Top 3 podium */}
               {lbLoading ? (
-                <div className="p-6 border-b border-zinc-800/50 grid grid-cols-3 gap-4">
-                  {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl bg-zinc-800" />)}
+                <div className="p-6 border-b border-border/50 grid grid-cols-3 gap-4">
+                  {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl bg-muted" />)}
                 </div>
               ) : leaderboard.length >= 3 ? (
-                <div className="grid grid-cols-3 gap-4 p-6 border-b border-zinc-800/50">
+                <div className="grid grid-cols-3 gap-4 p-6 border-b border-border/50">
                   {[leaderboard[1], leaderboard[0], leaderboard[2]].map((entry, i) => {
                     const podiumH = i === 1 ? "h-24" : "h-16";
-                    const colors  = i === 0 ? "from-zinc-500/30 to-zinc-600/10 border-zinc-500/30" :
+                    const colors  = i === 0 ? "from-muted/60 to-muted/20 border-border/40" :
                                     i === 1 ? "from-amber-500/30 to-amber-600/10 border-amber-500/40" :
                                               "from-orange-500/25 to-orange-600/10 border-orange-500/30";
                     const label   = i === 1 ? "🥇 1st" : i === 0 ? "🥈 2nd" : "🥉 3rd";
@@ -731,12 +730,12 @@ export default function CreatorRewards() {
                     return (
                       <div key={entry.rank} className="flex flex-col items-center gap-2">
                         <div className={`w-full rounded-xl border bg-gradient-to-b ${colors} ${podiumH} flex items-center justify-center`}>
-                          <span className="text-xs font-bold text-zinc-300">{label}</span>
+                          <span className="text-xs font-bold text-foreground/70">{label}</span>
                         </div>
                         <div className="text-center">
-                          <div className="text-xs font-bold text-white">{entry.username}</div>
+                          <div className="text-xs font-bold text-foreground">{entry.username}</div>
                           <div className="text-[11px] text-amber-400 font-semibold">{entry.totalRewards} USDT</div>
-                          <div className="text-[10px] text-zinc-600">{fmtViews(entry.totalViews)} views</div>
+                          <div className="text-[10px] text-muted-foreground/60">{fmtViews(entry.totalViews)} views</div>
                         </div>
                       </div>
                     );
@@ -747,17 +746,17 @@ export default function CreatorRewards() {
               {/* Full table */}
               {lbLoading ? (
                 <div className="p-6 space-y-3">
-                  {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-10 w-full rounded-lg bg-zinc-800" />)}
+                  {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-10 w-full rounded-lg bg-muted" />)}
                 </div>
               ) : leaderboard.length === 0 ? (
                 <div className="p-12 text-center">
-                  <Trophy className="h-10 w-10 text-zinc-700 mx-auto mb-3" />
-                  <div className="text-sm text-zinc-500">No approved videos yet — be the first on the leaderboard!</div>
+                  <Trophy className="h-10 w-10 text-muted-foreground/50 mx-auto mb-3" />
+                  <div className="text-sm text-muted-foreground">No approved videos yet — be the first on the leaderboard!</div>
                 </div>
               ) : (
                 <div className="overflow-x-auto">
                   <table className="w-full text-sm">
-                    <thead className="bg-zinc-800/60 text-[11px] uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
+                    <thead className="bg-muted/60 text-[11px] uppercase tracking-wider text-muted-foreground border-b border-border">
                       <tr>
                         <th className="text-center px-5 py-3 font-semibold w-14">Rank</th>
                         <th className="text-left px-5 py-3 font-semibold">Creator</th>
@@ -766,21 +765,21 @@ export default function CreatorRewards() {
                         <th className="text-right px-5 py-3 font-semibold">Earned</th>
                       </tr>
                     </thead>
-                    <tbody className="divide-y divide-zinc-800/60">
+                    <tbody className="divide-y divide-border/60">
                       {leaderboard.map((entry) => (
                         <tr
                           key={entry.rank}
                           className={cn(
                             "transition-colors",
-                            entry.rank === 1 ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-zinc-800/30",
+                            entry.rank === 1 ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-muted/30",
                           )}
                         >
                           <td className="px-5 py-3.5 text-center">
                             <div className="flex items-center justify-center"><Medal rank={entry.rank} /></div>
                           </td>
-                          <td className="px-5 py-3.5 font-semibold text-zinc-200">{entry.username}</td>
-                          <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums">{entry.videos}</td>
-                          <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums font-mono text-xs">
+                          <td className="px-5 py-3.5 font-semibold text-foreground/90">{entry.username}</td>
+                          <td className="px-5 py-3.5 text-right text-muted-foreground tabular-nums">{entry.videos}</td>
+                          <td className="px-5 py-3.5 text-right text-muted-foreground tabular-nums font-mono text-xs">
                             <span className="flex items-center justify-end gap-1">
                               <Eye className="h-3 w-3" />{fmtViews(entry.totalViews)}
                             </span>
@@ -796,7 +795,7 @@ export default function CreatorRewards() {
                   </table>
                 </div>
               )}
-              <div className="p-4 text-center text-[11px] text-zinc-600 border-t border-zinc-800">
+              <div className="p-4 text-center text-[11px] text-muted-foreground/60 border-t border-border">
                 Usernames partially masked for privacy · Rankings refresh every 24 hours
               </div>
             </div>
@@ -813,7 +812,7 @@ export default function CreatorRewards() {
               creating?
             </span>
           </h2>
-          <p className="text-zinc-500 text-sm mb-8 max-w-md mx-auto">
+          <p className="text-muted-foreground text-sm mb-8 max-w-md mx-auto">
             Join hundreds of creators already earning USDT by sharing their Zebvix experience with the world.
           </p>
           <div className="flex flex-wrap justify-center gap-3">
@@ -825,7 +824,7 @@ export default function CreatorRewards() {
                   </Button>
                 </Link>
                 <Link href="/login">
-                  <Button variant="outline" className="h-12 px-8 border-zinc-700 text-zinc-300 hover:border-amber-500/50 hover:text-amber-400 rounded-xl font-semibold transition-all">
+                  <Button variant="outline" className="h-12 px-8 border-border text-foreground/70 hover:border-amber-500/50 hover:text-amber-400 rounded-xl font-semibold transition-all">
                     Log in
                   </Button>
                 </Link>
