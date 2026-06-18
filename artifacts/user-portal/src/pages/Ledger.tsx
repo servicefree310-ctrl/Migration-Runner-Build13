@@ -11,7 +11,7 @@ import { Tabs, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import {
   ArrowDownLeft, ArrowUpRight, Bot, ArrowLeftRight, Coins, TrendingUp,
   TrendingDown, Zap, Gift, ShieldCheck, RefreshCw, ChevronLeft, ChevronRight,
-  BookOpen, Info, X, Download, Loader2, Wallet, BarChart3, Landmark, Globe,
+  BookOpen, Info, X, Download, Loader2, Wallet, BarChart3, Landmark, Globe, Video,
 } from "lucide-react";
 import { Link } from "wouter";
 import { cn } from "@/lib/utils";
@@ -88,6 +88,7 @@ const TYPE_META: Record<string, { label: string; icon: React.ReactNode; tone: st
   referral_bonus:      { label: "Referral Bonus",    icon: <Gift           className="h-3.5 w-3.5" />, tone: "text-amber-400",   credit: true  },
   admin_credit:        { label: "Admin Credit",      icon: <ShieldCheck    className="h-3.5 w-3.5" />, tone: "text-emerald-400", credit: true  },
   admin_debit:         { label: "Admin Debit",       icon: <ShieldCheck    className="h-3.5 w-3.5" />, tone: "text-rose-400",    credit: false },
+  video_reward:        { label: "Video Reward",      icon: <Video          className="h-3.5 w-3.5" />, tone: "text-pink-400",    credit: true  },
   convert:             { label: "Convert",           icon: <RefreshCw      className="h-3.5 w-3.5" />, tone: "text-sky-400",     credit: null  },
   options_pnl:            { label: "Options P&L",       icon: <TrendingUp     className="h-3.5 w-3.5" />, tone: "text-violet-400",  credit: null  },
   futures_pnl:            { label: "Futures P&L",       icon: <TrendingUp     className="h-3.5 w-3.5" />, tone: "text-violet-400",  credit: null  },
@@ -122,6 +123,7 @@ const FILTER_TYPES = [
   { value: "instruments_pnl",   label: "Instruments P&L"    },
   { value: "trade_tds",          label: "TDS Deducted"       },
   { value: "referral_bonus",     label: "Referral Bonus"     },
+  { value: "video_reward",       label: "Video Reward"       },
   { value: "admin_credit",       label: "Admin Credit"       },
   { value: "admin_debit",        label: "Admin Debit"        },
 ];
