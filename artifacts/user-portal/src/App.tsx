@@ -40,6 +40,7 @@ import Cookies from "@/pages/Cookies";
 import Risk from "@/pages/Risk";
 import Fees from "@/pages/Fees";
 import ApiDocs from "@/pages/ApiDocs";
+import ApiStatus from "@/pages/ApiStatus";
 import Careers from "@/pages/Careers";
 import Blog from "@/pages/Blog";
 import Press from "@/pages/Press";
@@ -196,6 +197,7 @@ function App() {
                 <Route path="/help" component={Help} />
                 <Route path="/tutorials" component={Tutorials} />
                 <Route path="/status" component={Status} />
+                <Route path="/api-status" component={ApiStatus} />
 
                 {/* ── P2P ────────────────────────────────────────── */}
                 <Route path="/p2p">
