@@ -20,26 +20,7 @@ import { logger } from "./logger";
 import { getRawTick } from "./price-service";
 import { rPublish } from "./redis";
 import { applyFills, type ResolvedPair } from "../routes/futures";
-
-// ── Go RPC (mirrors the private helper in routes/futures.ts) ─────────────────
-const GO_BASE = process.env["GO_SERVICE_URL"] || "http://127.0.0.1:23004";
-
-async function goRpc(path: string, body: unknown, timeoutMs = 4000): Promise<unknown> {
-  const secret = process.env["INTERNAL_SECRET"];
-  const headers: Record<string, string> = { "Content-Type": "application/json" };
-  if (secret) headers["X-Internal-Secret"] = secret;
-  const res = await fetch(`${GO_BASE}${path}`, {
-    method: "POST",
-    headers,
-    body: JSON.stringify(body),
-    signal: AbortSignal.timeout(timeoutMs),
-  });
-  if (!res.ok) {
-    const txt = await res.text().catch(() => "");
-    throw new Error(`go ${path} ${res.status}: ${txt}`);
-  }
-  return res.json();
-}
+import { futurePlaceOrder, futuresCancelOrder, futuresSeedOrderbook } from "./futures-matching-engine";
 
 // ── Price helpers ────────────────────────────────────────────────────────────
 function indexPrice(baseSymbol: string, quoteSymbol: string): number {
@@ -152,9 +133,9 @@ async function fillCrossedUserOrders(
         isBot:       1,
       }).returning();
 
-      // 2. Submit to Go engine.  It matches the bot market order against the
-      //    user's resting limit order (different userIds → no self-trade block).
-      const match = await goRpc("/internal/futures/place", {
+      // 2. Submit to the Redis matching engine. It matches the bot market order
+      //    against the user's resting limit order (different userIds → no self-trade block).
+      const match = await futurePlaceOrder({
         orderId: botOrder.id,
         userId:  botUserId,
         pairId,
@@ -163,7 +144,7 @@ async function fillCrossedUserOrders(
         price:   limitPx,
         qty:     remaining,
         isBot:   true,
-      }, 8000) as any;
+      });
 
       if (match?.trades?.length > 0) {
         // 3. Apply fills: creates/updates user position + settles wallets.
@@ -180,22 +161,18 @@ async function fillCrossedUserOrders(
           fills:       match.trades.length,
         }, "futures-bot: filled crossed user order (fill-on-cross)");
       } else {
-        // Go engine found no resting counterpart — the order may not be in Go's
-        // in-memory book (e.g. after a server restart).  Seed it and cancel the
-        // unfilled bot order; the next tick will retry if still crossed.
+        // Engine found no resting counterpart — re-seed this order into Redis
+        // (may have been lost after a restart) and retry on the next tick.
         try {
-          await goRpc("/internal/futures/seed", {
-            pairId,
-            orders: [{
-              id:     order.id,
-              userId: order.userId,
-              side:   order.side,
-              price:  limitPx,
-              qty:    remaining,
-              isBot:  false,
-            }],
-          }, 3000);
-        } catch { /* best-effort — Go may be restarting */ }
+          await futuresSeedOrderbook(pairId, [{
+            id:     order.id,
+            userId: order.userId,
+            side:   order.side,
+            price:  limitPx,
+            qty:    remaining,
+            isBot:  false,
+          }]);
+        } catch { /* best-effort */ }
 
         await db.update(futuresOrdersTable)
           .set({ status: "CANCELLED", updatedAt: new Date() })
@@ -252,7 +229,7 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
         inArray(futuresOrdersTable.id, stale.map(o => o.id)),
       ));
     for (const o of stale) {
-      try { await goRpc("/internal/futures/cancel", { pairId, orderId: o.id }, 2000); } catch { /* Go may be briefly down */ }
+      await futuresCancelOrder(pairId, o.id).catch(() => {});
     }
     logger.info({ botId: bot.id, pairId, count: stale.length }, "futures-bot: cancelled stale");
   }
@@ -278,7 +255,7 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
       .set({ status: "CANCELLED", updatedAt: new Date() })
       .where(inArray(futuresOrdersTable.id, wrongSide.map(o => o.id)));
     for (const o of wrongSide) {
-      try { await goRpc("/internal/futures/cancel", { pairId, orderId: o.id }, 2000); } catch { }
+      await futuresCancelOrder(pairId, o.id).catch(() => {});
     }
     logger.info({ botId: bot.id, pairId, count: wrongSide.length, mid }, "futures-bot: cancelled wrong-side");
   }
@@ -393,7 +370,7 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
         isBot: 1,
       }).returning({ id: futuresOrdersTable.id });
 
-      await goRpc("/internal/futures/place", {
+      await futurePlaceOrder({
         orderId: row.id,
         userId,
         pairId,
@@ -402,7 +379,7 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
         price: Number(o.price),
         qty: Number(o.qty),
         isBot: true,
-      }, 3000);
+      });
 
       placed++;
     } catch (err: any) {

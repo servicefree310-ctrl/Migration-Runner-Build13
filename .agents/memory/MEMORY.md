@@ -1,8 +1,7 @@
 - [Zebvix Platform Setup](zebvix-setup.md) — full crypto exchange; key gotchas for Go service, Anthropic client, DB seeding, and git lock workaround
 - [Spot matching engine fixes](spot-engine-fixes.md) — IOC/FOK/post_only/stop_limit/stop_market added; maxFills 500; min-notional guard; takerInBook; per-pair slippage column
 - [OCO bracket orders (SL/TP)](oco-bracket-orders.md) — design decisions for Stop-Loss + Take-Profit OCO implementation on spot orders.
-- [Futures WS Bridge](futures-ws-bridge.md) — Go engine stays; Node API bridges Go WS to market socket so frontend uses only 1 WS connection.
-- [Futures Bot & Go Port Bug](futures-bot-goport.md) — GO_BASE in routes/futures.ts had wrong default port (8090→23004); futures-bot-service.ts created for synthetic liquidity.
+- [Futures Redis engine](futures-engine-migration.md) — Go futures engine fully replaced by Redis sorted-set engine; Go workflow retired; WS bridge uses Redis pub/sub.
 - [PriceChart order lines](pricechart-order-lines.md) — PriceChart accepts openOrders + myTrades props; draws dashed/dotted IPriceLine overlays (not setMarkers, which changed in lw-charts v5).
 - [Futures trailing stop](futures-trailing-stop.md) — trailing_stop mapped to "market" type at submission; trail% validated client-side; API has no native trailing stop param yet.
 - [Recent trades rAF throttle](recent-trades-raf.md) — useRecentTrades WS callback batches via requestAnimationFrame to avoid per-trade re-renders on busy markets.

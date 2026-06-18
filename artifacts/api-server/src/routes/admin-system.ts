@@ -59,25 +59,9 @@ router.get("/admin/system-status", adminAuth, async (req: any, res): Promise<voi
     if (vm) dbVersion = vm[1];
   } catch { dbStatus = "error"; }
 
-  // ── Go Service ───────────────────────────────────────────────────────────
-  let goStatus = "offline";
-  let goLatencyMs: number | null = null;
-  let goBooks: number | null = null;
-  try {
-    const goPort = process.env.GO_SERVICE_PORT ?? "8090";
-    const t0 = Date.now();
-    const r = await fetch(`http://127.0.0.1:${goPort}/healthz`, {
-      signal: AbortSignal.timeout(2000),
-    });
-    goLatencyMs = Date.now() - t0;
-    if (r.ok) {
-      const j = await r.json() as any;
-      goStatus = j.status === "ok" ? "ok" : "degraded";
-      goBooks = typeof j.books === "number" ? j.books : null;
-    } else {
-      goStatus = "error";
-    }
-  } catch { goStatus = "offline"; }
+  // ── Futures Matching Engine (Redis-based) ────────────────────────────────
+  const { getFuturesEngineStats } = await import("../lib/futures-matching-engine");
+  const futuresStats = getFuturesEngineStats();
 
   // ── Process ──────────────────────────────────────────────────────────────
   const uptime = process.uptime();
@@ -94,11 +78,10 @@ router.get("/admin/system-status", adminAuth, async (req: any, res): Promise<voi
         usedMemoryHuman: redisUsedMemoryHuman,
         version: redisVersion,
       },
-      goService: {
-        status: goStatus,
-        latencyMs: goLatencyMs,
-        books: goBooks,
-        port: process.env.GO_SERVICE_PORT ?? "8090",
+      futuresEngine: {
+        status: "ok",
+        engine: "redis",
+        ...futuresStats,
       },
       process: {
         status:       "ok",

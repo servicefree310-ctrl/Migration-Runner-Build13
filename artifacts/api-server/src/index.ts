@@ -40,12 +40,6 @@ if (Number.isNaN(port) || port <= 0) throw new Error(`Invalid PORT value: "${raw
 
 // ─── Production startup security checks ──────────────────────────────────
 if (process.env["NODE_ENV"] === "production") {
-  if (!process.env["INTERNAL_SECRET"]) {
-    logger.warn(
-      "INTERNAL_SECRET is not set — Go service /internal/* endpoints have no shared-secret protection. " +
-      "Set INTERNAL_SECRET in your .env (use: openssl rand -hex 32) before going live.",
-    );
-  }
   const sessionSecret = process.env["SESSION_SECRET"] ?? "";
   if (sessionSecret.length < 32) {
     logger.warn(

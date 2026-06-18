@@ -33,6 +33,7 @@ import { getInrRate } from "../lib/price-service";
 import { getFuturesFeeRates } from "./fees";
 import { creditTradingFeeReferralChain } from "../lib/trading-fee-referral";
 import { rPublish } from "../lib/redis";
+import { futurePlaceOrder, futuresCancelOrder, futuresSeedOrderbook } from "../lib/futures-matching-engine";
 
 const r: IRouter = Router();
 
@@ -72,28 +73,6 @@ async function bicryptoAuth(req: Request, res: Response, next: NextFunction) {
 }
 
 // ── Helpers ─────────────────────────────────────────────────────────────
-const GO_BASE = process.env.GO_SERVICE_URL || "http://127.0.0.1:23004";
-const GO_INTERNAL_SECRET = process.env.INTERNAL_SECRET;
-
-async function goRpc(path: string, body: any, timeoutMs = 5000): Promise<any> {
-  const ctrl = new AbortController();
-  const t = setTimeout(() => ctrl.abort(), timeoutMs);
-  try {
-    const headers: Record<string, string> = { "Content-Type": "application/json" };
-    if (GO_INTERNAL_SECRET) headers["X-Internal-Secret"] = GO_INTERNAL_SECRET;
-    const res = await fetch(`${GO_BASE}${path}`, {
-      method: "POST",
-      headers,
-      body: JSON.stringify(body),
-      signal: ctrl.signal,
-    });
-    if (!res.ok) {
-      const txt = await res.text().catch(() => "");
-      throw new Error(`go ${path} ${res.status}: ${txt}`);
-    }
-    return await res.json();
-  } finally { clearTimeout(t); }
-}
 
 export interface ResolvedPair {
   id: number; baseSymbol: string; quoteSymbol: string;
@@ -509,22 +488,21 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
     res.status(500).json({ message: e?.message || "order failed" }); return;
   }
 
-  // Hand off to the matching engine.
+  // Hand off to the Redis matching engine (in-process, no network hop).
   let match: any;
   try {
-    match = await goRpc("/internal/futures/place", {
+    match = await futurePlaceOrder({
       orderId: orderRow.id,
       userId: u.id,
       pairId: pair.id,
-      side, type,
-      price: type === "limit" ? Number(price) : 0,
+      side: side as "buy" | "sell",
+      type: type as "limit" | "market",
+      price: type === "limit" ? Number(price) : refPrice,
       qty,
       isBot: orderRow.isBot === 1,
     });
   } catch (e: any) {
-    // Go service unavailable — for limit orders keep the order OPEN (resting
-    // in the book so it can fill when a counterpart arrives). For market orders
-    // we cannot rest them, so refund the margin and reject.
+    // Engine error — limit orders rest as OPEN, market orders rejected.
     if (type === "market") {
       await db.transaction(async (tx) => {
         await releaseMargin(tx, u.id, pair.quoteCoinId, marginToLock);
@@ -532,12 +510,10 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
           status: "REJECTED", updatedAt: new Date(),
         }).where(eq(futuresOrdersTable.id, orderRow.id));
       });
-      logger.error({ err: String(e) }, "futures matching engine unreachable — market order rejected");
-      res.status(503).json({ message: "Matching engine unavailable for market orders. Use limit orders." }); return;
+      logger.error({ err: String(e) }, "futures engine error — market order rejected");
+      res.status(503).json({ message: "Matching engine error. Use a limit order." }); return;
     }
-    // Limit order: leave it OPEN and return success. It will match when the
-    // engine comes online or a counterpart is placed.
-    logger.warn({ err: String(e) }, "futures matching engine unreachable — limit order resting as OPEN");
+    logger.warn({ err: String(e) }, "futures engine error — limit order resting as OPEN");
     match = { trades: [], status: "OPEN" };
   }
 
@@ -878,10 +854,10 @@ r.delete("/futures/order/:id", bicryptoAuth, async (req: any, res: Response): Pr
   const pair = await db.select().from(pairsTable).where(eq(pairsTable.id, row.pairId)).limit(1).then((r) => r[0]);
   if (!pair) { res.status(500).json({ message: "Pair missing" }); return; }
 
-  // Step 1: yank it out of the Go book so no NEW fills can arrive after this.
-  // applyFills() that's already mid-flight will still complete and update the
-  // row — we'll observe the up-to-date filledQty under the FOR UPDATE below.
-  try { await goRpc("/internal/futures/cancel", { pairId: row.pairId, orderId: row.id }, 2000); } catch {}
+  // Step 1: remove from Redis order book so no new fills can arrive after this.
+  // Any applyFills() already mid-flight will still complete and update the row
+  // — we re-read filledQty under FOR UPDATE below.
+  await futuresCancelOrder(row.pairId, row.id).catch(() => {});
 
   // Step 2: lock the order row, re-read fresh filledQty, refund only the
   // *unfilled* pre-lock share, then status-guard the cancel. This is the
@@ -1077,13 +1053,14 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
 
   let match: any;
   try {
-    match = await goRpc("/internal/futures/place", {
+    match = await futurePlaceOrder({
       orderId: orderRow.id, userId: u.id, pairId: pair.id,
-      side: closeSide, type: "market", price: 0, qty, isBot: false,
+      side: closeSide, type: "market",
+      price: pair.lastPrice,
+      qty, isBot: false,
     });
   } catch (e: any) {
-    // Go service unavailable — keep close order OPEN so it fills when engine returns.
-    logger.warn({ err: String(e) }, "futures matching engine unreachable — close order resting as OPEN");
+    logger.warn({ err: String(e) }, "futures engine error — close order resting as OPEN");
     match = { trades: [], status: "OPEN" };
   }
 
@@ -1230,9 +1207,9 @@ export async function restoreBooksOnBoot(): Promise<void> {
     let total = 0;
     for (const [pairId, orders] of byPair) {
       try {
-        // reset:true wipes the pair's book before re-seeding so reboots are
-        // idempotent even when the Go process out-lives the Node process.
-        await goRpc("/internal/futures/seed", { pairId, orders, reset: true }, 5000);
+        // reset:true wipes the pair's Redis book before re-seeding so reboots
+        // are idempotent — previously resting orders don't get double-counted.
+        await futuresSeedOrderbook(pairId, orders, true);
         total += orders.length;
       } catch (e: any) {
         logger.warn({ pairId, err: String(e) }, "[futures] book restore failed");
@@ -1436,9 +1413,8 @@ r.get("/futures/trades/recent", async (req: any, res: Response): Promise<void> =
 });
 
 // ── GET /futures/orderbook ────────────────────────────────────────────────
-// Public snapshot proxy — resolves pair→pairId, fetches Go engine snapshot,
-// returns { pairId, symbol, bids, asks } so the frontend can bootstrap the
-// futures orderbook and subscribe to Go's WS channel futures.orderbook:{pairId}.
+// Public snapshot — resolves pair→pairId, reads from Redis engine,
+// returns { pairId, symbol, bids, asks } for bootstrapping the WS subscription.
 r.get("/futures/orderbook", async (req: any, res: Response): Promise<void> => {
   const currency = String(req.query.currency || "BTC").toUpperCase();
   const pairSym  = String(req.query.pair    || "USDT").toUpperCase();
@@ -1450,26 +1426,14 @@ r.get("/futures/orderbook", async (req: any, res: Response): Promise<void> => {
     return;
   }
 
-  try {
-    const ctrl = new AbortController();
-    const tid = setTimeout(() => ctrl.abort(), 3000);
-    const hdrs: Record<string, string> = {};
-    if (GO_INTERNAL_SECRET) hdrs["X-Internal-Secret"] = GO_INTERNAL_SECRET;
-    const goRes = await fetch(
-      `${GO_BASE}/internal/futures/snapshot?pairId=${pair.id}&depth=${depth}`,
-      { headers: hdrs, signal: ctrl.signal },
-    );
-    clearTimeout(tid);
-    const snap = goRes.ok ? (await goRes.json() as any) : { bids: [], asks: [] };
-    res.json({
-      pairId:  pair.id,
-      symbol:  `${currency}/${pairSym}`,
-      bids:    snap.bids ?? [],
-      asks:    snap.asks ?? [],
-    });
-  } catch {
-    res.json({ pairId: pair.id, symbol: `${currency}/${pairSym}`, bids: [], asks: [] });
-  }
+  const { futuresGetOrderbook } = await import("../lib/futures-matching-engine");
+  const snap = await futuresGetOrderbook(pair.id, depth);
+  res.json({
+    pairId: pair.id,
+    symbol: `${currency}/${pairSym}`,
+    bids:   snap.bids,
+    asks:   snap.asks,
+  });
 });
 
 export default r;
