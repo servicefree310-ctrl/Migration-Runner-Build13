@@ -429,7 +429,7 @@ router.get("/kyc/my", requireAuth, async (req, res): Promise<void> => {
 
 // Map a configured field key to its column on the kyc_records row.
 // Anything not in this set is treated as a custom field and stored in `extra`.
-const KYC_FIELD_TO_COLUMN: Record<string, "fullName" | "dob" | "address" | "panNumber" | "aadhaarNumber" | "panDocUrl" | "aadhaarDocUrl" | "selfieUrl"> = {
+const KYC_FIELD_TO_COLUMN: Record<string, "fullName" | "dob" | "address" | "panNumber" | "aadhaarNumber" | "panDocUrl" | "aadhaarDocUrl" | "aadhaarDocBackUrl" | "selfieUrl"> = {
   fullName: "fullName",
   dob: "dob",
   address: "address",
@@ -439,6 +439,8 @@ const KYC_FIELD_TO_COLUMN: Record<string, "fullName" | "dob" | "address" | "panN
   panDocUrl: "panDocUrl",
   aadhaarDoc: "aadhaarDocUrl",
   aadhaarDocUrl: "aadhaarDocUrl",
+  aadhaarDocBack: "aadhaarDocBackUrl",
+  aadhaarDocBackUrl: "aadhaarDocBackUrl",
   selfie: "selfieUrl",
   selfieUrl: "selfieUrl",
 };
@@ -492,6 +494,7 @@ router.post("/kyc/submit", requireAuth, async (req, res): Promise<void> => {
     // Aliases
     if (key === "panDoc" && body.panDocUrl) return String(body.panDocUrl).trim();
     if (key === "aadhaarDoc" && body.aadhaarDocUrl) return String(body.aadhaarDocUrl).trim();
+    if (key === "aadhaarDocBack" && body.aadhaarDocBackUrl) return String(body.aadhaarDocBackUrl).trim();
     if (key === "selfie" && body.selfieUrl) return String(body.selfieUrl).trim();
     return undefined;
   };
@@ -500,7 +503,7 @@ router.post("/kyc/submit", requireAuth, async (req, res): Promise<void> => {
   const recordValues: Record<string, string | null> = {
     fullName: null, dob: null, address: null,
     panNumber: null, aadhaarNumber: null,
-    panDocUrl: null, aadhaarDocUrl: null, selfieUrl: null,
+    panDocUrl: null, aadhaarDocUrl: null, aadhaarDocBackUrl: null, selfieUrl: null,
   };
   const extraValues: Record<string, string> = {};
 
@@ -546,6 +549,7 @@ router.post("/kyc/submit", requireAuth, async (req, res): Promise<void> => {
     aadhaarNumber: recordValues.aadhaarNumber,
     panDocUrl: recordValues.panDocUrl,
     aadhaarDocUrl: recordValues.aadhaarDocUrl,
+    aadhaarDocBackUrl: recordValues.aadhaarDocBackUrl,
     selfieUrl: recordValues.selfieUrl,
     extra: JSON.stringify(extraValues),
   }).returning();

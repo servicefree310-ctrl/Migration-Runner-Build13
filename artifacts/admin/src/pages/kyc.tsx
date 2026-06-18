@@ -31,7 +31,7 @@ type KycRecord = {
   id: number; userId: number; level: number; status: string;
   fullName: string | null; dob: string | null; address: string | null;
   panNumber: string | null; aadhaarNumber: string | null;
-  panDocUrl: string | null; aadhaarDocUrl: string | null; selfieUrl: string | null;
+  panDocUrl: string | null; aadhaarDocUrl: string | null; aadhaarDocBackUrl: string | null; selfieUrl: string | null;
   extra: string | null;
   rejectReason: string | null; reviewedBy: number | null; reviewedAt: string | null;
   createdAt: string; updatedAt: string;
@@ -737,7 +737,8 @@ function SubmissionDetails({ record, title, compact }: { record: KycRecord; titl
   const extra = useMemo(() => parseExtra(record.extra), [record.extra]);
   const docs = [
     { label: "PAN Card", url: record.panDocUrl },
-    { label: "Aadhaar Card", url: record.aadhaarDocUrl },
+    { label: "Aadhaar (Front)", url: record.aadhaarDocUrl },
+    { label: "Aadhaar (Back)", url: record.aadhaarDocBackUrl },
     { label: "Selfie with PAN", url: record.selfieUrl },
   ].filter((d) => d.url);
 

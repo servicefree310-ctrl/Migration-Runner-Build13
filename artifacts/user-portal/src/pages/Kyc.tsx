@@ -807,6 +807,7 @@ function KycSubmitDialog({ level, prevRecords, onOpenChange, onSuccess }: {
   const [address, setAddress] = useState("");
   const [panDocUrl, setPanDocUrl] = useState("");
   const [aadhaarDocUrl, setAadhaarDocUrl] = useState("");
+  const [aadhaarDocBackUrl, setAadhaarDocBackUrl] = useState("");
   const [selfieUrl, setSelfieUrl] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const [touched, setTouched] = useState<Record<string, boolean>>({});
@@ -824,7 +825,7 @@ function KycSubmitDialog({ level, prevRecords, onOpenChange, onSuccess }: {
 
   const reset = () => {
     setFullName(""); setDob(""); setPan(""); setAadhaar(""); setAddress("");
-    setPanDocUrl(""); setAadhaarDocUrl(""); setSelfieUrl("");
+    setPanDocUrl(""); setAadhaarDocUrl(""); setAadhaarDocBackUrl(""); setSelfieUrl("");
     setSubmitting(false); setTouched({});
   };
 
@@ -839,7 +840,8 @@ function KycSubmitDialog({ level, prevRecords, onOpenChange, onSuccess }: {
   if (!panOk) errors.pan = "Enter valid PAN — format: AAAAA1111A";
   if (lvl >= 2 && !aadhaarOk) errors.aadhaar = "Enter valid 12-digit Aadhaar number";
   if (lvl >= 2 && !panDocUrl) errors.panDoc = "Upload your PAN card image";
-  if (lvl >= 2 && !aadhaarDocUrl) errors.aadhaarDoc = "Upload your Aadhaar card image";
+  if (lvl >= 2 && !aadhaarDocUrl) errors.aadhaarDoc = "Upload Aadhaar card front side";
+  if (lvl >= 2 && !aadhaarDocBackUrl) errors.aadhaarDocBack = "Upload Aadhaar card back side";
   if (lvl >= 3 && !selfieUrl) errors.selfie = "Upload a selfie holding your PAN card";
   if (lvl >= 3 && !address.trim()) errors.address = "Full address is required";
 
@@ -859,6 +861,7 @@ function KycSubmitDialog({ level, prevRecords, onOpenChange, onSuccess }: {
         aadhaarNumber: lvl >= 2 ? aadhaar.replace(/\s+/g, "") : undefined,
         panDocUrl: lvl >= 2 ? panDocUrl : undefined,
         aadhaarDocUrl: lvl >= 2 ? aadhaarDocUrl : undefined,
+        aadhaarDocBackUrl: lvl >= 2 ? aadhaarDocBackUrl : undefined,
         selfieUrl: lvl >= 3 ? selfieUrl : undefined,
         address: lvl >= 3 ? address.trim() : undefined,
       });
@@ -997,9 +1000,12 @@ function KycSubmitDialog({ level, prevRecords, onOpenChange, onSuccess }: {
                   <FileUploadField label="PAN Card Image" testId="upload-pan" url={panDocUrl}
                     setUrl={(u) => { setPanDocUrl(u); touch("panDoc"); }} hint="front side clearly visible" />
                   {fieldError("panDoc")}
-                  <FileUploadField label="Aadhaar Card Image" testId="upload-aadhaar" url={aadhaarDocUrl}
-                    setUrl={(u) => { setAadhaarDocUrl(u); touch("aadhaarDoc"); }} hint="both front and back if possible" />
+                  <FileUploadField label="Aadhaar Card (Front)" testId="upload-aadhaar-front" url={aadhaarDocUrl}
+                    setUrl={(u) => { setAadhaarDocUrl(u); touch("aadhaarDoc"); }} hint="front side clearly visible" />
                   {fieldError("aadhaarDoc")}
+                  <FileUploadField label="Aadhaar Card (Back)" testId="upload-aadhaar-back" url={aadhaarDocBackUrl}
+                    setUrl={(u) => { setAadhaarDocBackUrl(u); touch("aadhaarDocBack"); }} hint="back side clearly visible" />
+                  {fieldError("aadhaarDocBack")}
                 </div>
               </>
             )}

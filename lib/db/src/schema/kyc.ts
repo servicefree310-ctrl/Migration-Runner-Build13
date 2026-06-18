@@ -12,6 +12,7 @@ export const kycRecordsTable = pgTable("kyc_records", {
   aadhaarNumber: text("aadhaar_number"),
   panDocUrl: text("pan_doc_url"),
   aadhaarDocUrl: text("aadhaar_doc_url"),
+  aadhaarDocBackUrl: text("aadhaar_doc_back_url"),
   selfieUrl: text("selfie_url"),
   extra: text("extra").notNull().default("{}"),
   rejectReason: text("reject_reason"),
@@ -88,7 +89,8 @@ export const DEFAULT_KYC_TEMPLATES: Record<number, { name: string; description: 
     fields: [
       { key: "aadhaarNumber", label: "Aadhaar Number", type: "identity", required: true, regex: "^\\d{12}$", placeholder: "1234 5678 9012", helperText: "12-digit Aadhaar number" },
       { key: "panDoc", label: "PAN Card Image", type: "image", required: true, helperText: "Upload a clear photo of your PAN card" },
-      { key: "aadhaarDoc", label: "Aadhaar Card Image", type: "image", required: true, helperText: "Both sides of Aadhaar in one image" },
+      { key: "aadhaarDoc", label: "Aadhaar Card (Front)", type: "image", required: true, helperText: "Upload front side of your Aadhaar card" },
+      { key: "aadhaarDocBack", label: "Aadhaar Card (Back)", type: "image", required: true, helperText: "Upload back side of your Aadhaar card" },
     ],
   },
   3: {
