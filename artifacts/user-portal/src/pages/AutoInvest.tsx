@@ -170,7 +170,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
             </div>
           </div>
         </div>
-        <Badge className="text-[10px] bg-sky-500/15 text-sky-400 border-sky-500/30">Simple Interest</Badge>
+        <Badge className="text-[10px] bg-sky-500/15 text-sky-400 border-sky-500/30">Average Return</Badge>
       </div>
 
       {noBalance ? (
@@ -283,7 +283,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
                 />
                 <Tooltip
                   contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
-                  formatter={(v: any) => [fmt(Number(v)), "Simple Interest"]}
+                  formatter={(v: any) => [fmt(Number(v)), "Average Return"]}
                 />
                 <Area
                   type="monotone"
@@ -300,7 +300,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
           <div className="flex items-start gap-2 rounded-xl bg-white/5 border border-white/10 p-3">
             <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              Simple interest: sirf original amount par return milta hai — {annualRatePct.toFixed(0)}% saal ka fixed rate.
+              Average return: {annualRatePct.toFixed(0)}% saal ka average rate se projection — yeh ek estimate hai actual returns vary kar sakte hain.
               {" "}Yeh projection current rate ({dailyRatePct.toFixed(2)}%/day) constant maankar hai.
             </p>
           </div>
