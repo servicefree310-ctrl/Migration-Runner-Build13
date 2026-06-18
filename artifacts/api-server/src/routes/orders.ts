@@ -746,6 +746,23 @@ router.get("/orders/:id/invoice", requireAuth, async (req, res): Promise<void> =
   });
 });
 
+// Single order fetch — used by frontends to poll status after placement
+// without pulling the entire order list. Scoped to the authenticated user
+// (isBot=0 guard ensures bot orders never leak into user-facing responses).
+router.get("/orders/:id", requireAuth, async (req, res): Promise<void> => {
+  const userId = req.user!.id;
+  const orderId = Number(req.params.id);
+  if (!Number.isFinite(orderId) || orderId <= 0) {
+    res.status(400).json({ error: "Invalid order id" });
+    return;
+  }
+  const [order] = await db.select().from(ordersTable)
+    .where(and(eq(ordersTable.id, orderId), eq(ordersTable.userId, userId), eq(ordersTable.isBot, 0)))
+    .limit(1);
+  if (!order) { res.status(404).json({ error: "Order not found" }); return; }
+  res.json(order);
+});
+
 router.post("/orders", requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   if ((req.user!.kycLevel ?? 0) < 1) {

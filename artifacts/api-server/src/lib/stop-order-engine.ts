@@ -131,8 +131,12 @@ async function triggerOrder(order: any, pair: any, currentPrice: number): Promis
       }), 86400);
     }
 
-    // Push to matching engine
-    await tryMatch(order.id, {});
+    // Push to matching engine.
+    // stop_limit was just added to the Redis ZSET above, so takerInBook=true
+    // ensures the engine maintains the ZSET payload inside the locked tx.
+    // stop_market never rests in the book, so takerInBook stays false.
+    const takerInBook = order.type === "stop_limit";
+    await tryMatch(order.id, { takerInBook });
 
     await rPublish(`orders.${pair.symbol}`, { action: "trigger", order: { id: order.id, type: order.type, side: order.side } });
 

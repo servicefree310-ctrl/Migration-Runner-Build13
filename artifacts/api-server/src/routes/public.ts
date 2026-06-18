@@ -182,7 +182,7 @@ router.get("/orderbook", async (req, res): Promise<void> => {
   const bidRows = await db.execute(sql`
     SELECT price::text AS price, SUM(qty - filled_qty)::text AS qty
     FROM ${ordersTable}
-    WHERE pair_id = ${pairId} AND side = 'buy' AND status IN ('open', 'partial') AND type = 'limit'
+    WHERE pair_id = ${pairId} AND side = 'buy' AND status IN ('open', 'partial') AND type IN ('limit', 'post_only')
     GROUP BY price
     ORDER BY price DESC
     LIMIT ${depth}
@@ -190,7 +190,7 @@ router.get("/orderbook", async (req, res): Promise<void> => {
   const askRows = await db.execute(sql`
     SELECT price::text AS price, SUM(qty - filled_qty)::text AS qty
     FROM ${ordersTable}
-    WHERE pair_id = ${pairId} AND side = 'sell' AND status IN ('open', 'partial') AND type = 'limit'
+    WHERE pair_id = ${pairId} AND side = 'sell' AND status IN ('open', 'partial') AND type IN ('limit', 'post_only')
     GROUP BY price
     ORDER BY price ASC
     LIMIT ${depth}

@@ -546,9 +546,15 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
           id: trade.id, pairId: pair.id, side: taker.side,
           price: tradePrice, qty: fillQty, ts: Date.now(),
         });
+        const r2 = getRedis();
         await rLpush(`trades:${symbol}`, tradePayload);
+        if (r2) await r2.ltrim(`trades:${symbol}`, 0, 499);
         await rLpush(`trades:user:${taker.userId}`, tradePayload);
-        await rLpush(`trades:user:${maker.userId}`, tradePayload);
+        if (r2) await r2.ltrim(`trades:user:${taker.userId}`, 0, 499);
+        if (maker.userId !== taker.userId) {
+          await rLpush(`trades:user:${maker.userId}`, tradePayload);
+          if (r2) await r2.ltrim(`trades:user:${maker.userId}`, 0, 499);
+        }
         await rPublish(`trades.${symbol}`, JSON.parse(tradePayload));
         await rSet(`pair:${symbol}:lastPrice`, String(tradePrice), 60);
 
