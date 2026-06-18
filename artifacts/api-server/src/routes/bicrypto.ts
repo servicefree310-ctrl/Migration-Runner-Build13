@@ -743,6 +743,15 @@ r.get("/finance/wallet", bicryptoAuth, async (req: any, res): Promise<void> => {
   const page = Math.max(1, Number(req.query.page) || 1);
   const perPage = Math.min(200, Math.max(1, Number(req.query.perPage) || 100));
 
+  // Auto-create INR fiat wallet on first visit (idempotent for existing users)
+  const [inrCoinRow] = await db.select({ id: coinsTable.id }).from(coinsTable)
+    .where(eq(coinsTable.symbol, "INR")).limit(1);
+  if (inrCoinRow) {
+    await db.insert(walletsTable)
+      .values({ userId, coinId: inrCoinRow.id, walletType: "inr", balance: "0", locked: "0" })
+      .onConflictDoNothing();
+  }
+
   const wallets = await db.select().from(walletsTable).where(eq(walletsTable.userId, userId));
   const coinIds = Array.from(new Set(wallets.map(w => w.coinId)));
   const coins = coinIds.length
