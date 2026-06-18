@@ -27,6 +27,7 @@ import {
 } from "@workspace/db";
 import { eq, and, desc, asc, count, sql } from "drizzle-orm";
 import { getCache, getInrRate } from "../lib/price-service";
+import { rGet, rSet } from "../lib/redis";
 
 // Normalise symbol: strip "/" and "-" so both "BTC/USDT" and "BTCUSDT" work.
 // DB stores pairs without separator e.g. "BTCUSDT", "ADAINR".
@@ -226,18 +227,16 @@ router.get("/v1/server/maintenance", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/server/statistics", async (_req, res): Promise<void> => {
+  const CK = "v1:server:statistics";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const [uRows, tRows] = await Promise.all([
     db.select({ count: count() }).from(usersTable),
     db.select({ count: count() }).from(tradesTable),
   ]);
-  const ticks = getCache();
-  res.json({
-    users: uRows[0]?.count ?? 0,
-    trades: tRows[0]?.count ?? 0,
-    coins: ticks.length,
-    inrRate: getInrRate(),
-    ts: Date.now(),
-  });
+  const payload = { users: uRows[0]?.count ?? 0, trades: tRows[0]?.count ?? 0, coins: getCache().length, inrRate: getInrRate(), ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 60);
+  res.json(payload);
 });
 
 router.get("/v1/server/config", async (_req, res): Promise<void> => {
@@ -835,8 +834,13 @@ router.get("/v1/futures/insurance-fund", (_req, res): void => {
 });
 
 router.get("/v1/futures/statistics", async (_req, res): Promise<void> => {
+  const CK = "v1:futures:statistics";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const oi = await db.execute(sql`SELECT COUNT(*)::int AS open_count FROM futures_positions WHERE status = 'open'`);
-  res.json({ openPositions: Number((oi as any).rows?.[0]?.open_count ?? 0), ts: Date.now() });
+  const payload = { openPositions: Number((oi as any).rows?.[0]?.open_count ?? 0), ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 30);
+  res.json(payload);
 });
 
 router.get("/v1/futures/markets", async (_req, res): Promise<void> => {
@@ -851,12 +855,17 @@ router.get("/v1/futures/markets", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/futures/leaderboard", async (_req, res): Promise<void> => {
+  const CK = "v1:futures:leaderboard";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const top = await db.execute(sql`
     SELECT user_id, SUM(realized_pnl::float8) AS total_pnl, COUNT(*)::int AS closed_positions
     FROM futures_positions WHERE status = 'closed' AND realized_pnl::float8 > 0
     GROUP BY user_id ORDER BY total_pnl DESC LIMIT 20
   `);
-  res.json({ leaderboard: (top as any).rows ?? [], ts: Date.now() });
+  const payload = { leaderboard: (top as any).rows ?? [], ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 120);
+  res.json(payload);
 });
 
 // ═══════════════════════════════════════════════════════════════════════════
@@ -897,6 +906,9 @@ router.get("/v1/ai/strategies", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/ai/leaderboard", async (_req, res): Promise<void> => {
+  const CK = "v1:ai:leaderboard";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const top = await db.execute(sql`
     SELECT s.user_id, SUM(e.amount_usdt::float8) AS total_earnings, COUNT(e.id)::int AS earning_entries
     FROM ai_trading_subscriptions s
@@ -904,7 +916,9 @@ router.get("/v1/ai/leaderboard", async (_req, res): Promise<void> => {
     WHERE s.status = 'active'
     GROUP BY s.user_id ORDER BY total_earnings DESC LIMIT 20
   `);
-  res.json({ leaderboard: (top as any).rows ?? [], ts: Date.now() });
+  const payload = { leaderboard: (top as any).rows ?? [], ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 120);
+  res.json(payload);
 });
 
 router.get("/v1/ai/top-performers", async (_req, res): Promise<void> => {
@@ -913,14 +927,24 @@ router.get("/v1/ai/top-performers", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/ai/roi", async (_req, res): Promise<void> => {
+  const CK = "v1:ai:roi";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const stats = await db.execute(sql`SELECT AVG(daily_return_percent::float8) AS avg_daily FROM ai_trading_plans WHERE is_active = true`);
   const avg = Number((stats as any).rows?.[0]?.avg_daily ?? 0);
-  res.json({ avgDailyRoi: avg, avg30dRoi: avg * 30, avg365dRoi: avg * 365, ts: Date.now() });
+  const payload = { avgDailyRoi: avg, avg30dRoi: avg * 30, avg365dRoi: avg * 365, ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 300);
+  res.json(payload);
 });
 
 router.get("/v1/ai/profit", async (_req, res): Promise<void> => {
+  const CK = "v1:ai:profit";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const total = await db.execute(sql`SELECT SUM(amount_usdt::float8) AS total FROM ai_trading_earnings`);
-  res.json({ totalProfit: Number((total as any).rows?.[0]?.total ?? 0), currency: "USDT", ts: Date.now() });
+  const payload = { totalProfit: Number((total as any).rows?.[0]?.total ?? 0), currency: "USDT", ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 120);
+  res.json(payload);
 });
 
 router.get("/v1/ai/signals", (_req, res): void => {
@@ -1175,20 +1199,30 @@ router.get("/v1/global", (_req, res): void => {
 });
 
 router.get("/v1/exchange-volume", async (_req, res): Promise<void> => {
+  const CK = "v1:exchange-volume";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const since = new Date(Date.now() - 86_400_000);
   const vol = await db.execute(sql`SELECT SUM(price::float8 * qty::float8) AS quote_volume FROM trades WHERE created_at >= ${since} AND is_taker = 1`);
   const quoteVol = Number((vol as any).rows?.[0]?.quote_volume ?? 0);
-  res.json({ volume24hUsd: quoteVol, volume24hInr: quoteVol * getInrRate(), ts: Date.now() });
+  const payload = { volume24hUsd: quoteVol, volume24hInr: quoteVol * getInrRate(), ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 60);
+  res.json(payload);
 });
 
 router.get("/v1/trading-volume", async (_req, res): Promise<void> => {
+  const CK = "v1:trading-volume";
+  const hit = await rGet(CK);
+  if (hit) { res.json(JSON.parse(hit)); return; }
   const since = new Date(Date.now() - 86_400_000);
   const vol = await db.execute(sql`
     SELECT SUM(qty::float8) AS base_volume, SUM(price::float8 * qty::float8) AS quote_volume
     FROM trades WHERE created_at >= ${since} AND is_taker = 1
   `);
   const v = (vol as any).rows?.[0] ?? {};
-  res.json({ baseVolume24h: Number(v.base_volume ?? 0), quoteVolume24h: Number(v.quote_volume ?? 0), ts: Date.now() });
+  const payload = { baseVolume24h: Number(v.base_volume ?? 0), quoteVolume24h: Number(v.quote_volume ?? 0), ts: Date.now() };
+  void rSet(CK, JSON.stringify(payload), 60);
+  res.json(payload);
 });
 
 router.get("/v1/users", async (_req, res): Promise<void> => {
@@ -1197,15 +1231,20 @@ router.get("/v1/users", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/liquidity", async (_req, res): Promise<void> => {
+  const CACHE_KEY = "v1:liquidity";
+  const cached = await rGet(CACHE_KEY);
+  if (cached) { res.json(JSON.parse(cached)); return; }
   const [bids, asks] = await Promise.all([
-    db.execute(sql`SELECT SUM(price::float8 * (qty - filled_qty)::float8) AS bid_liq FROM orders WHERE side = 'buy' AND status IN ('open','partial') AND type IN ('limit','post_only')`),
-    db.execute(sql`SELECT SUM(price::float8 * (qty - filled_qty)::float8) AS ask_liq FROM orders WHERE side = 'sell' AND status IN ('open','partial') AND type IN ('limit','post_only')`),
+    db.execute(sql`SELECT SUM(price::float8 * (qty - filled_qty)::float8) AS bid_liq FROM orders WHERE side = 'buy' AND status IN ('open','partial') AND type IN ('limit','post_only') AND is_bot = 0`),
+    db.execute(sql`SELECT SUM(price::float8 * (qty - filled_qty)::float8) AS ask_liq FROM orders WHERE side = 'sell' AND status IN ('open','partial') AND type IN ('limit','post_only') AND is_bot = 0`),
   ]);
-  res.json({
+  const payload = {
     totalBidLiquidity: Number((bids as any).rows?.[0]?.bid_liq ?? 0),
     totalAskLiquidity: Number((asks as any).rows?.[0]?.ask_liq ?? 0),
     ts: Date.now(),
-  });
+  };
+  void rSet(CACHE_KEY, JSON.stringify(payload), 30);
+  res.json(payload);
 });
 
 router.get("/v1/market-cap", (_req, res): void => {
