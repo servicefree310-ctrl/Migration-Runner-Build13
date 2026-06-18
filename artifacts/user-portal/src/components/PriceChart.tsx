@@ -445,7 +445,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
     let s: ISeriesApi<SeriesType>;
     switch (kind) {
       case "line":
-        s = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 2 });
+        s = chart.addSeries(LineSeries, { color: "#f59e0b", lineWidth: 2, priceLineVisible: false, lastValueVisible: false });
         break;
       case "area":
         s = chart.addSeries(AreaSeries, {
@@ -453,6 +453,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
           topColor:    "rgba(245,158,11,0.30)",
           bottomColor: "rgba(245,158,11,0.00)",
           lineWidth:   2,
+          priceLineVisible: false,
+          lastValueVisible: false,
         });
         break;
       case "bars":
@@ -461,6 +463,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
           downColor:   "#f23645",
           openVisible: true,
           thinBars:    false,
+          priceLineVisible: false,
+          lastValueVisible: false,
         });
         break;
       case "heikinashi":
@@ -475,6 +479,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
           wickUpColor:     "#089981",   // green wick
           wickDownColor:   "#f23645",   // red wick
           borderVisible:   true,
+          priceLineVisible: false,      // disable built-in line; we use our own from trades
+          lastValueVisible: false,
         });
         break;
     }
