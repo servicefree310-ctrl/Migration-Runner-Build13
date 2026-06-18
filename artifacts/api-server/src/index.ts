@@ -22,7 +22,7 @@ import { startStopOrderEngine } from "./lib/stop-order-engine";
 import { startP2PEngine } from "./lib/p2p-engine";
 import { startAICreditEngine } from "./lib/ai-credit-engine";
 import { restoreBooksOnBoot } from "./routes/futures";
-import { onFuturesOrderbook, startFuturesBridge } from "./lib/futures-ws-bridge";
+import { onFuturesOrderbook, startFuturesBridge, isFuturesPair, getPairIdBySymbol } from "./lib/futures-ws-bridge";
 import { initRedis, shutdownRedis } from "./lib/redis";
 import { seedCacheConfigs } from "./routes/redis-admin";
 import { warmAllCaches, startWarmupRefresh } from "./lib/cache-warmup";
@@ -150,6 +150,8 @@ wss.on("connection", (ws) => {
     tickerSymbols: Set<string>;
     orderbookSymbols: Map<string, number>; // symbol -> limit
     tradesSymbols: Set<string>;
+    // Futures trades — same WS subscription type but served from futuresTradesTable
+    futuresTradesSymbols: Set<string>;
     // ohlcv: symbol -> set of intervals ("1m","5m","1h"...). One client
     // can watch multiple timeframes but typically just one at a time.
     ohlcvSymbols: Map<string, Set<string>>;
@@ -158,6 +160,7 @@ wss.on("connection", (ws) => {
     tickerSymbols: new Set(),
     orderbookSymbols: new Map(),
     tradesSymbols: new Set(),
+    futuresTradesSymbols: new Set(),
     ohlcvSymbols: new Map(),
     futuresOBSymbols: new Set(),
   };
@@ -183,10 +186,19 @@ wss.on("connection", (ws) => {
     safeSend({ stream: `futures.orderbook:${sym}`, data });
   });
 
+  // Per-connection cache for futures trade snapshots (2 s TTL) to avoid
+  // hitting Postgres on every 1s price tick per subscribed pair.
+  const futuresTradesCache = new Map<string, { ts: number; data: any[] }>();
+  const FUTURES_TRADES_TTL = 2000;
+
   // Push orderbook + trades for all subscribed symbols. Async so Redis I/O
   // doesn't block the price-tick loop.
   const pushBookAndTrades = async () => {
-    if (subs.orderbookSymbols.size === 0 && subs.tradesSymbols.size === 0) return;
+    const hasWork =
+      subs.orderbookSymbols.size > 0 ||
+      subs.tradesSymbols.size > 0 ||
+      subs.futuresTradesSymbols.size > 0;
+    if (!hasWork) return;
     try {
       const me = await import("./lib/matching-engine");
       for (const [sym, lim] of subs.orderbookSymbols) {
@@ -198,6 +210,7 @@ wss.on("connection", (ws) => {
           });
         } catch {}
       }
+      // Spot trades — served from in-memory Redis matching engine.
       for (const sym of subs.tradesSymbols) {
         try {
           const trades = await me.getRecentTrades(sym, 50);
@@ -205,6 +218,42 @@ wss.on("connection", (ws) => {
           // one another. Clients should match on `trades:<symbol>`.
           safeSend({ stream: `trades:${sym}`, data: trades, symbol: sym });
         } catch {}
+      }
+      // Futures trades — served from futuresTradesTable (not the spot engine).
+      if (subs.futuresTradesSymbols.size > 0) {
+        const { db, futuresTradesTable } = await import("@workspace/db");
+        const { eq, desc, and } = await import("drizzle-orm");
+        for (const sym of subs.futuresTradesSymbols) {
+          try {
+            const cached = futuresTradesCache.get(sym);
+            if (cached && Date.now() - cached.ts < FUTURES_TRADES_TTL) {
+              safeSend({ stream: `trades:${sym}`, data: cached.data, symbol: sym });
+              continue;
+            }
+            const pairId = getPairIdBySymbol(sym);
+            if (!pairId) continue;
+            const rows = await db.select({
+              id:        futuresTradesTable.id,
+              price:     futuresTradesTable.price,
+              qty:       futuresTradesTable.qty,
+              takerSide: futuresTradesTable.takerSide,
+              createdAt: futuresTradesTable.createdAt,
+            }).from(futuresTradesTable)
+              .where(and(
+                eq(futuresTradesTable.pairId, pairId),
+              ))
+              .orderBy(desc(futuresTradesTable.createdAt))
+              .limit(50);
+            const data = rows.map(r => ({
+              price: Number(r.price),
+              qty:   Number(r.qty),
+              side:  r.takerSide,
+              ts:    new Date(r.createdAt).getTime(),
+            }));
+            futuresTradesCache.set(sym, { ts: Date.now(), data });
+            safeSend({ stream: `trades:${sym}`, data, symbol: sym });
+          } catch {}
+        }
       }
     } catch {}
   };
@@ -299,8 +348,15 @@ wss.on("connection", (ws) => {
       else subs.orderbookSymbols.delete(symbol);
       if (isSub) void pushBookAndTrades();
     } else if (type === "trades") {
-      if (isSub) subs.tradesSymbols.add(symbol);
-      else subs.tradesSymbols.delete(symbol);
+      // Route futures pairs to a separate set so they are served from
+      // futuresTradesTable instead of the spot in-memory matching engine.
+      if (isFuturesPair(symbol)) {
+        if (isSub) subs.futuresTradesSymbols.add(symbol);
+        else subs.futuresTradesSymbols.delete(symbol);
+      } else {
+        if (isSub) subs.tradesSymbols.add(symbol);
+        else subs.tradesSymbols.delete(symbol);
+      }
       if (isSub) void pushBookAndTrades();
     } else if (type === "ohlcv") {
       const interval = String(p.interval || "1h");

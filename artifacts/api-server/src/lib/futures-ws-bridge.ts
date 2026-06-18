@@ -12,8 +12,16 @@ export function onFuturesOrderbook(cb: OBCallback): () => void {
   return () => listeners.delete(cb);
 }
 
-// pairId → symbol map, refreshed from DB every 5 min
-let pairCache = new Map<number, string>();
+// pairId → symbol map, refreshed from DB every 5 min (symbol format: "BASE/QUOTE")
+let pairCache    = new Map<number, string>();
+// symbol → pairId reverse map (derived from pairCache)
+let symToPairId  = new Map<string, number>();
+
+/** Returns true when sym (e.g. "BTC/USDT") is a futures-enabled pair. */
+export function isFuturesPair(sym: string): boolean { return symToPairId.has(sym); }
+
+/** Returns the pairId for a futures symbol, or undefined if not found. */
+export function getPairIdBySymbol(sym: string): number | undefined { return symToPairId.get(sym); }
 
 async function loadPairCache(): Promise<void> {
   try {
@@ -36,13 +44,19 @@ async function loadPairCache(): Promise<void> {
       : [];
     const coinMap = new Map(coins.map(c => [c.id, c.symbol]));
 
-    const m = new Map<number, string>();
+    const m  = new Map<number, string>();
+    const rm = new Map<string, number>();
     for (const r of rows) {
       const base  = coinMap.get(r.baseCoinId);
       const quote = coinMap.get(r.quoteCoinId);
-      if (base && quote) m.set(r.id, `${base}/${quote}`);
+      if (base && quote) {
+        const sym = `${base}/${quote}`;
+        m.set(r.id, sym);
+        rm.set(sym, r.id);
+      }
     }
-    pairCache = m;
+    pairCache   = m;
+    symToPairId = rm;
   } catch (err: any) {
     logger.warn({ err: err?.message }, "[futures-bridge] pair cache load failed");
   }
