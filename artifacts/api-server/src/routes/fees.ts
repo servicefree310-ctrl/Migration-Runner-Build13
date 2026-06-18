@@ -1,7 +1,7 @@
 import { Router, type IRouter } from "express";
 import { eq, and, gte, sql } from "drizzle-orm";
 import { z } from "zod/v4";
-import { db, ordersTable, tradesTable, pairsTable, coinsTable, usersTable, settingsTable } from "@workspace/db";
+import { db, ordersTable, tradesTable, pairsTable, coinsTable, networksTable, usersTable, settingsTable } from "@workspace/db";
 import { requireAuth, optionalAuth, requireRole } from "../middlewares/auth";
 import { logAdminAction } from "../lib/audit";
 
@@ -129,6 +129,76 @@ export async function getSpotFeeRates(vipTier: number): Promise<{ maker: number;
 }
 
 router.get("/fees/tiers", async (_req, res) => { res.json(await loadVipTiers()); });
+
+/**
+ * Public endpoint: deposit & withdrawal fee table across all active coin/network
+ * combinations that are listed and have at least one of deposit/withdraw enabled.
+ *
+ * Response: Array of { asset, symbol, network, chain, depositEnabled, withdrawEnabled,
+ *   depositFee, withdrawFee, withdrawFeeUnit, minWithdraw, minWithdrawUnit }
+ */
+router.get("/fees/networks", async (_req, res): Promise<void> => {
+  const rows = await db
+    .select({
+      coinSymbol:      coinsTable.symbol,
+      coinName:        coinsTable.name,
+      networkName:     networksTable.name,
+      chain:           networksTable.chain,
+      depositEnabled:  networksTable.depositEnabled,
+      withdrawEnabled: networksTable.withdrawEnabled,
+      withdrawFee:     networksTable.withdrawFee,
+      withdrawFeePercent: networksTable.withdrawFeePercent,
+      minWithdraw:     networksTable.minWithdraw,
+      minDeposit:      networksTable.minDeposit,
+    })
+    .from(networksTable)
+    .innerJoin(coinsTable, eq(networksTable.coinId, coinsTable.id))
+    .where(
+      and(
+        eq(networksTable.status, "active"),
+        eq(coinsTable.status, "active"),
+        eq(coinsTable.isListed, true),
+      ),
+    )
+    .orderBy(coinsTable.marketCapRank, coinsTable.symbol, networksTable.name);
+
+  const result = rows.map((r) => {
+    const fee = Number(r.withdrawFee) || 0;
+    const feePct = Number(r.withdrawFeePercent) || 0;
+    const minW = Number(r.minWithdraw) || 0;
+
+    let withdrawFeeStr: string;
+    if (fee > 0 && feePct > 0) {
+      withdrawFeeStr = `${fee} ${r.coinSymbol} + ${feePct}%`;
+    } else if (feePct > 0) {
+      withdrawFeeStr = `${feePct}%`;
+    } else if (fee > 0) {
+      // Drop trailing zeros for cleaner display
+      const fmt = fee.toString().replace(/\.?0+$/, "");
+      withdrawFeeStr = `${fmt} ${r.coinSymbol}`;
+    } else {
+      withdrawFeeStr = "Free";
+    }
+
+    const minWStr = minW > 0
+      ? `${minW.toString().replace(/\.?0+$/, "")} ${r.coinSymbol}`
+      : "—";
+
+    return {
+      asset:           r.coinName,
+      symbol:          r.coinSymbol,
+      network:         r.networkName,
+      chain:           r.chain,
+      depositEnabled:  r.depositEnabled,
+      withdrawEnabled: r.withdrawEnabled,
+      depositFee:      "Free",
+      withdrawFee:     withdrawFeeStr,
+      minWithdraw:     minWStr,
+    };
+  });
+
+  res.json(result);
+});
 
 /**
  * Resolve the effective convert fee rate for a user's VIP tier. Pure read
