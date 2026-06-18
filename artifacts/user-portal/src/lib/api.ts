@@ -25,7 +25,7 @@ export async function api<T = any>(path: string, options: RequestInit = {}): Pro
     try { data = JSON.parse(text); } catch { data = text; }
   }
   if (!res.ok) {
-    const msg = data?.error || res.statusText || "Request failed";
+    const msg = data?.message || data?.error || res.statusText || "Request failed";
     throw new ApiError(res.status, msg, data);
   }
   return data as T;
