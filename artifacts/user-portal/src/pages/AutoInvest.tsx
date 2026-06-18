@@ -113,6 +113,7 @@ function TradeRow({ trade }: { trade: Trade }) {
 /* ─── Growth Projection ──────────────────────────────────────────────────── */
 function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRatePct: number }) {
   const [compound, setCompound] = useState(true);
+  const [customYears, setCustomYears] = useState("");
 
   const annualRatePct = dailyRatePct * 365;
 
@@ -143,6 +144,15 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
   const gain10Y = proj10Y - balance;
   const pct1Y   = balance > 0 ? (gain1Y  / balance) * 100 : 0;
   const pct10Y  = balance > 0 ? (gain10Y / balance) * 100 : 0;
+
+  const customYearsNum = parseFloat(customYears) || 0;
+  const projCustom = customYearsNum > 0
+    ? compound
+      ? balance * Math.pow(1 + dailyRatePct / 100, customYearsNum * 365)
+      : balance * (1 + annualRatePct / 100 * customYearsNum)
+    : 0;
+  const gainCustom = projCustom - balance;
+  const pctCustom  = balance > 0 && projCustom > 0 ? (gainCustom / balance) * 100 : 0;
 
   const fmt = (n: number) => {
     if (n >= 10_000_000) return `₹${(n / 10_000_000).toFixed(2)} Cr`;
@@ -225,6 +235,57 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
                 </div>
               </div>
             ))}
+          </div>
+
+          {/* Custom year card */}
+          <div className="rounded-xl border border-dashed border-indigo-500/40 bg-indigo-500/5 p-4">
+            <div className="flex items-center gap-3 flex-wrap">
+              <div className="flex items-center gap-2 shrink-0">
+                <CalendarDays className="w-4 h-4 text-indigo-400" />
+                <span className="text-sm font-semibold text-white">Custom Year</span>
+              </div>
+              <div className="flex items-center gap-2">
+                <div className="relative">
+                  <Input
+                    type="number"
+                    inputMode="decimal"
+                    min={0.5}
+                    max={50}
+                    step={0.5}
+                    value={customYears}
+                    onChange={(e) => setCustomYears(e.target.value)}
+                    placeholder="Saal daalo…"
+                    className="h-8 w-32 text-sm bg-white/5 border-white/20 text-white placeholder:text-muted-foreground pr-10"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-muted-foreground">yr</span>
+                </div>
+                <div className="flex gap-1">
+                  {[2, 3, 5, 15, 20].map((y) => (
+                    <button
+                      key={y}
+                      type="button"
+                      onClick={() => setCustomYears(String(y))}
+                      className="text-[10px] px-2 py-1 rounded border border-indigo-500/30 hover:border-indigo-500/60 text-muted-foreground hover:text-indigo-300 transition-colors"
+                    >
+                      {y}Y
+                    </button>
+                  ))}
+                </div>
+              </div>
+              {customYearsNum > 0 && projCustom > 0 ? (
+                <div className="ml-auto flex items-center gap-4 shrink-0">
+                  <div className="text-right">
+                    <div className="text-lg font-black text-white">{fmt(projCustom)}</div>
+                    <div className="text-[11px] text-indigo-400 font-semibold">+{fmt(gainCustom)} earned</div>
+                  </div>
+                  <Badge className="text-[10px] bg-indigo-500/15 text-indigo-400 border-indigo-500/30 shrink-0">
+                    +{pctCustom.toFixed(0)}%
+                  </Badge>
+                </div>
+              ) : (
+                <div className="ml-auto text-[11px] text-muted-foreground/50">← saal daalo</div>
+              )}
+            </div>
           </div>
 
           {/* Growth chart */}
