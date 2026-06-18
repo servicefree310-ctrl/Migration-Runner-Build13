@@ -143,6 +143,38 @@ func (s *Server) handleSeed(w http.ResponseWriter, r *http.Request) {
         writeJSON(w, 200, map[string]any{"seeded": len(req.Orders), "bids": len(bids), "asks": len(asks)})
 }
 
+// ── /internal/futures/config ───────────────────────────────────────────────
+// Dynamically update runtime parameters without restarting the process.
+// Changes take effect on the next new WebSocket connection.
+type configReq struct {
+        PingIntervalSec int `json:"pingIntervalSec"` // 1–300 s; 0 = no change
+}
+
+func (s *Server) handleConfig(w http.ResponseWriter, r *http.Request) {
+        if r.Method != http.MethodPost {
+                writeErr(w, 405, "method not allowed")
+                return
+        }
+        var req configReq
+        if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+                writeErr(w, 400, "bad json: "+err.Error())
+                return
+        }
+        if req.PingIntervalSec != 0 {
+                if req.PingIntervalSec < 1 || req.PingIntervalSec > 300 {
+                        writeErr(w, 400, "pingIntervalSec must be 1–300")
+                        return
+                }
+                pingIntervalMs.Store(int64(req.PingIntervalSec) * 1000)
+        }
+        cur := int(pingIntervalMs.Load() / 1000)
+        writeJSON(w, 200, map[string]any{
+                "ok":              true,
+                "pingIntervalSec": cur,
+                "pongTimeoutSec":  cur * 3,
+        })
+}
+
 // ── /internal/futures/snapshot?pairId=X&depth=20 ───────────────────────────
 func (s *Server) handleSnapshot(w http.ResponseWriter, r *http.Request) {
         pid, _ := strconv.ParseInt(r.URL.Query().Get("pairId"), 10, 64)

@@ -7,10 +7,21 @@ import (
         "os"
         "strings"
         "sync"
+        "sync/atomic"
         "time"
 
         "github.com/gorilla/websocket"
 )
+
+// pingIntervalMs holds the WS server→client ping interval in milliseconds.
+// Managed atomically so admin updates take effect on the next new connection
+// without restarting the process. Default: 5 000 ms (5 s).
+var pingIntervalMs atomic.Int64
+
+func init() { pingIntervalMs.Store(5_000) }
+
+func getPingInterval() time.Duration { return time.Duration(pingIntervalMs.Load()) * time.Millisecond }
+func getPongTimeout() time.Duration  { return getPingInterval() * 3 }
 
 var upgrader = websocket.Upgrader{
         CheckOrigin: func(r *http.Request) bool {
@@ -124,10 +135,6 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
         })
 }
 
-const (
-        wsPingInterval = 5 * time.Second
-        wsPongTimeout  = 15 * time.Second // 3× ping interval
-)
 
 // WebSocket: clients subscribe via {type:"subscribe",channel:"futures.orderbook:1"}
 // and we push frames whenever broadcast(channel,...) is called.
@@ -147,14 +154,16 @@ func (s *Server) handleWS(w http.ResponseWriter, r *http.Request) {
         }()
 
         // Reset the read deadline every time a pong arrives.
-        _ = c.SetReadDeadline(time.Now().Add(wsPongTimeout))
+        // Both intervals are read from the atomic at connection time so an admin
+        // update takes effect immediately for every new connection.
+        _ = c.SetReadDeadline(time.Now().Add(getPongTimeout()))
         c.SetPongHandler(func(string) error {
-                return c.SetReadDeadline(time.Now().Add(wsPongTimeout))
+                return c.SetReadDeadline(time.Now().Add(getPongTimeout()))
         })
 
         // Periodic server-initiated pings to detect dead connections early.
         go func() {
-                ticker := time.NewTicker(wsPingInterval)
+                ticker := time.NewTicker(getPingInterval())
                 defer ticker.Stop()
                 for range ticker.C {
                         cli.sendMu.Lock()
@@ -253,6 +262,7 @@ func main() {
         mux.HandleFunc("/internal/futures/cancel", internalAuth(srv.handleCancel))
         mux.HandleFunc("/internal/futures/seed", internalAuth(srv.handleSeed))
         mux.HandleFunc("/internal/futures/snapshot", internalAuth(srv.handleSnapshot))
+        mux.HandleFunc("/internal/futures/config", internalAuth(srv.handleConfig))
 
         // Binds to 0.0.0.0 so Replit's port detection sees the service and the
         // shared proxy can route the /go-service/ preview. The proxy only exposes

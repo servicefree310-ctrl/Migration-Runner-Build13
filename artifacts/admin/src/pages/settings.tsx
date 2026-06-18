@@ -13,7 +13,7 @@ import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Switch } from "@/components/ui/switch";
 import {
   IndianRupee, Percent, TrendingUp, Users, Crown, Plus, Trash2, RotateCcw, Settings2, Database,
-  Search, Save, Sparkles, ShieldCheck, Mail, Phone,
+  Search, Save, Sparkles, ShieldCheck, Mail, Phone, Wifi,
 } from "lucide-react";
 
 type Setting = { key: string; value: string };
@@ -60,6 +60,14 @@ export default function SettingsPage() {
   const [search, setSearch] = useState("");
 
   const settingsMap = useMemo(() => Object.fromEntries(data.map(s => [s.key, s.value])), [data]);
+
+  // WebSocket ping interval (synced from settingsMap, default 5 s)
+  const [pingSec, setPingSec] = useState("");
+  useEffect(() => {
+    const v = settingsMap["ws.ping_interval_sec"];
+    if (v && !pingSec) setPingSec(v);
+  }, [settingsMap]); // eslint-disable-line
+
   const [feeDraft, setFeeDraft] = useState<Record<string, string>>({});
   // Track the last-seen server value per key so we only re-sync clean fields,
   // never clobbering a field the user is currently editing.
@@ -118,6 +126,7 @@ export default function SettingsPage() {
           <TabsTrigger value="rates">Rates & Fees</TabsTrigger>
           <TabsTrigger value="vip">VIP Schedule</TabsTrigger>
           <TabsTrigger value="auth">Authentication</TabsTrigger>
+          <TabsTrigger value="system">System</TabsTrigger>
           <TabsTrigger value="raw">Raw Settings ({stats.total})</TabsTrigger>
         </TabsList>
 
@@ -196,6 +205,48 @@ export default function SettingsPage() {
 
         <TabsContent value="auth" className="space-y-4 mt-4">
           <AuthPolicyEditor settingsMap={settingsMap} save={save} />
+        </TabsContent>
+
+        <TabsContent value="system" className="space-y-4 mt-4">
+          <div className="premium-card rounded-xl p-5">
+            <div className="flex items-center gap-2 mb-1">
+              <Wifi className="w-4 h-4 text-amber-300" />
+              <Label className="text-base font-semibold">Go Service — WebSocket Ping Interval</Label>
+            </div>
+            <div className="text-xs text-muted-foreground mb-4">
+              How often the Go matching engine pings connected WebSocket clients (futures orderbook &amp; trades).
+              Pong timeout is automatically set to 3× this value. Changes take effect for all <span className="font-semibold">new</span> connections immediately — existing sessions keep their current interval until they reconnect.
+              Allowed range: 1–300 seconds.
+            </div>
+            <div className="flex gap-2 items-center">
+              <div className="relative">
+                <Input
+                  type="number" min={1} max={300} step={1}
+                  value={pingSec}
+                  onChange={(e) => setPingSec(e.target.value)}
+                  placeholder="e.g. 5"
+                  className="max-w-[160px] pr-10"
+                />
+                <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground pointer-events-none">sec</span>
+              </div>
+              <Button
+                onClick={() => {
+                  const s = parseInt(pingSec, 10);
+                  if (!s || s < 1 || s > 300) return;
+                  save.mutate({ key: "ws.ping_interval_sec", value: String(s) });
+                }}
+                disabled={save.isPending || !pingSec}
+              >
+                <Save className="w-3.5 h-3.5 mr-1.5" /> Apply
+              </Button>
+              {settingsMap["ws.ping_interval_sec"] && (
+                <span className="text-xs text-muted-foreground ml-2">
+                  Active: <span className="gold-text font-semibold">{settingsMap["ws.ping_interval_sec"]}s</span>
+                  {" "}(pong timeout: <span className="gold-text font-semibold">{Number(settingsMap["ws.ping_interval_sec"]) * 3}s</span>)
+                </span>
+              )}
+            </div>
+          </div>
         </TabsContent>
 
         <TabsContent value="raw" className="space-y-4 mt-4">
