@@ -1050,7 +1050,7 @@ export default function Trade() {
 
         {/* Chart + bottom orders — CENTER column on desktop */}
         <div className="flex flex-col min-w-0 order-1 lg:order-2 lg:flex-1 lg:border-r lg:border-border">
-          <div className={`h-[42vh] sm:h-[48vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[68vh]" : ""}`}>
+          <div className={`h-[36vh] sm:h-[42vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[58vh]" : "lg:max-h-[52vh]"}`}>
             <PriceChart symbol={symbol} />
           </div>
 
