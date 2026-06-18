@@ -1,5 +1,5 @@
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { get, post } from "@/lib/api";
+import { get, post, del } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
 import { KycProgressBanner } from "@/components/KycGate";
 import { useTickers, useInrRate } from "@/lib/marketSocket";
@@ -287,7 +287,7 @@ export default function Wallet() {
   });
 
   const usdOfLive = useUsdPriceLookup();
-  const serverInrRate = walletQ.data?.inrRate ?? pnlQ.data?.inrRate ?? 83;
+  const serverInrRate = walletQ.data?.inrRate ?? pnlQ.data?.inrRate ?? 84;
 
   const items: WalletItem[] = walletQ.data?.items ?? [];
 
@@ -1068,12 +1068,14 @@ function TransactionHistory() {
 // ──────────────────────────────────────────────────────────────────
 function TxDetailsDialog({ tx, onClose }: { tx: Tx | null; onClose: () => void }) {
   const [copied, setCopied] = useState<string | null>(null);
-  const copy = (key: string, val: string) => {
+  const copy = async (key: string, val: string) => {
     try {
-      navigator.clipboard.writeText(val);
+      await navigator.clipboard.writeText(val);
       setCopied(key);
       setTimeout(() => setCopied((c) => (c === key ? null : c)), 1500);
-    } catch { /* clipboard unavailable */ }
+    } catch {
+      toast.error("Copy failed — please copy manually");
+    }
   };
 
   if (!tx) return null;
@@ -1470,7 +1472,9 @@ function DepositDialog({
       const a = document.createElement("a");
       a.href = url;
       a.download = `deposit-${currency}-${activeNet.chain}.svg`;
+      document.body.appendChild(a);
       a.click();
+      document.body.removeChild(a);
       URL.revokeObjectURL(url);
       toast.success("QR saved");
     } catch {
@@ -1918,7 +1922,7 @@ function WithdrawDialog({
   const isFiatInit = initialType === "FIAT" || initialCurrency.toUpperCase() === "INR";
   const [mode, setMode] = useState<"CRYPTO" | "FIAT">(isFiatInit ? "FIAT" : "CRYPTO");
   const [currency, setCurrency] = useState(isFiatInit ? "INR" : (initialCurrency === "INR" ? "USDT" : initialCurrency));
-  const [network, setNetwork] = useState("TRC20");
+  const [network, setNetwork] = useState("");
   const [amount, setAmount] = useState("");
   const [address, setAddress] = useState("");
   const [memo, setMemo] = useState("");
@@ -2003,7 +2007,7 @@ function WithdrawDialog({
   const amt = Number(amount) || 0;
   const fee =
     mode === "CRYPTO"
-      ? activeNet ? Math.max(activeNet.fee, activeNet.fee) : 0
+      ? activeNet ? activeNet.fee : 0
       : Math.max(10, Math.round((10 + amt * 0.005) * 100) / 100);
   const youReceive = Math.max(0, amt - fee);
 
@@ -2992,10 +2996,7 @@ function ManageWhitelistDialog({ open, onClose }: { open: boolean; onClose: () =
   });
 
   const delMut = useMutation({
-    mutationFn: (id: number) => {
-      const del = (url: string) => fetch(url, { method: "DELETE", credentials: "include" }).then(async r => { if (!r.ok) throw new Error((await r.json()).message); return r.json(); });
-      return del(`${import.meta.env.BASE_URL}api/finance/whitelist/${id}`);
-    },
+    mutationFn: (id: number) => del(`/finance/whitelist/${id}`),
     onSuccess: () => {
       toast.success("Removed from whitelist");
       qc.invalidateQueries({ queryKey: ["whitelist"] });

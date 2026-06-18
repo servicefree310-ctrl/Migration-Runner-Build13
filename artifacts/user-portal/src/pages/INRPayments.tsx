@@ -137,11 +137,15 @@ export default function INRPayments() {
     onError: (e: any) => toast.error(e?.message ?? "Withdrawal failed"),
   });
 
-  const copyField = (text: string, key: string) => {
-    navigator.clipboard.writeText(text);
-    setCopiedField(key);
-    setTimeout(() => setCopiedField(null), 2000);
-    toast.success("Copied!");
+  const copyField = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField(null), 2000);
+      toast.success("Copied!");
+    } catch {
+      toast.error("Copy failed — please copy manually");
+    }
   };
 
   const buildBody = () => {

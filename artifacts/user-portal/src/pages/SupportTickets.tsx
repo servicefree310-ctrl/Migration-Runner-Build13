@@ -4,7 +4,7 @@ import {
   MessageSquare, Plus, Send, ChevronLeft, Zap, AlertCircle,
 } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { get, post } from "@/lib/api";
+import { get, post, patch } from "@/lib/api";
 import { toast } from "sonner";
 import { SuccessModal, type GenericSuccess } from "@/components/SuccessModal";
 import { Button } from "@/components/ui/button";
@@ -116,8 +116,7 @@ export default function SupportTicketsPage() {
 
   const closeMut = useMutation({
     mutationFn: async (id: number) => {
-      const r = await fetch(`/api/support/tickets/${id}/close`, { method: "PATCH", credentials: "include" });
-      if (!r.ok) throw new Error("Failed to close ticket");
+      await patch(`/support/tickets/${id}/close`);
     },
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/support/tickets"] });

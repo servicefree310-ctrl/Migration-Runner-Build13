@@ -8,7 +8,7 @@ import {
   Star, HeadphonesIcon, ExternalLink, Hash, ArrowRight, BookOpen,
   CreditCard, Smartphone, Globe, Filter, Circle,
 } from "lucide-react";
-import { get, post, ApiError } from "@/lib/api";
+import { get, post, patch, ApiError } from "@/lib/api";
 import { Card } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -853,8 +853,7 @@ function ThreadPane({ id, onClose, onResolved }: {
   async function closeTicket() {
     if (!ticket) return;
     try {
-      const r = await fetch(`/api/support/tickets/${ticket.id}/close`, { method: "PATCH", credentials: "include" });
-      if (!r.ok) throw new Error();
+      await patch(`/support/tickets/${ticket.id}/close`);
       qc.invalidateQueries({ queryKey: ["/support/tickets"] });
       qc.invalidateQueries({ queryKey: ["/support/tickets", id] });
       onResolved({

@@ -9,7 +9,7 @@ import {
 import { useAuth } from "@/lib/auth";
 import { useFeatureFlags } from "@/lib/features";
 import { KycGate } from "@/components/KycGate";
-import { get, ApiError } from "@/lib/api";
+import { get, post, ApiError } from "@/lib/api";
 import {
   useListP2pOffers,
   useListMyP2pOffers,
@@ -1788,12 +1788,7 @@ function RatingDialog({ order, onClose }: { order: P2pOrder; onClose: () => void
     if (score === 0 || loading) return;
     setLoading(true);
     try {
-      await fetch(`/api/p2p/orders/${order.id}/rate`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        credentials: "include",
-        body: JSON.stringify({ score, ...(comment.trim() ? { comment: comment.trim() } : {}) }),
-      });
+      await post(`/p2p/orders/${order.id}/rate`, { score, ...(comment.trim() ? { comment: comment.trim() } : {}) });
       setSubmitted(true);
     } catch {
       toast.error("Could not submit rating — please try again");

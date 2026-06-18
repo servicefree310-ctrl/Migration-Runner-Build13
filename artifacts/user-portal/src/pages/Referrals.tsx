@@ -77,7 +77,7 @@ export default function Referrals() {
       setCopied(kind);
       setTimeout(() => setCopied(null), 2000);
       toast.success(kind === "code" ? "Referral code copied!" : "Referral link copied!");
-    });
+    }).catch(() => toast.error("Copy failed — please copy manually"));
   };
 
   if (!user) {

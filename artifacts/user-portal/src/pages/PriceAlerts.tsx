@@ -2,7 +2,7 @@ import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { Bell, Plus, Trash2, TrendingUp, TrendingDown, X, AlertCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth";
-import { get, post, del } from "@/lib/api";
+import { get, post, del, patch } from "@/lib/api";
 import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -71,10 +71,7 @@ export default function PriceAlerts() {
   });
 
   const disableMut = useMutation({
-    mutationFn: async (id: number) => {
-      const r = await fetch(`/api/price-alerts/${id}/disable`, { method: "PATCH", credentials: "include" });
-      if (!r.ok) throw new Error("Failed to disable");
-    },
+    mutationFn: (id: number) => patch(`/price-alerts/${id}/disable`),
     onSuccess: () => {
       qc.invalidateQueries({ queryKey: ["/price-alerts"] });
       setGenericSuccess({ kind: "generic", iconKind: "paid", accentColor: "amber", title: "Alert Paused", subtitle: "This alert won't fire while paused. You can re-enable it anytime.", rows: [], primaryLabel: "Got it" });

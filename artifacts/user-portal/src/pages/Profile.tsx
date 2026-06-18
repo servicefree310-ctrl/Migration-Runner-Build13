@@ -141,7 +141,7 @@ export default function Profile() {
       setCopied(true);
       toast.success("Copied to clipboard");
       setTimeout(() => setCopied(false), 1500);
-    });
+    }).catch(() => toast.error("Copy failed — please copy manually"));
   };
 
   if (profileQ.isLoading) {

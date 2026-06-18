@@ -6,6 +6,7 @@ import {
   Minimize2, Maximize2, Zap,
 } from "lucide-react";
 import { post, ApiError } from "@/lib/api";
+import { toast } from "sonner";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useAuth } from "@/lib/auth";
@@ -107,7 +108,7 @@ export default function SupportChatWidget() {
     navigator.clipboard.writeText(content).then(() => {
       setCopiedId(id);
       setTimeout(() => setCopiedId(null), 2000);
-    });
+    }).catch(() => toast.error("Copy failed"));
   }, []);
 
   const clearChat = useCallback(() => {
