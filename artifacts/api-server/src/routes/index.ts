@@ -4,6 +4,7 @@ import authRouter from "./auth";
 import adminRouter from "./admin";
 import publicRouter from "./public";
 import publicUserRouter from "./public-user";
+import v1PublicRouter from "./v1-public";
 import otpRouter from "./otp";
 import marketsRouter from "./markets";
 import paymentsRouter from "./payments";
@@ -78,6 +79,7 @@ const router: IRouter = Router();
 
 router.use(apiAliasesRouter);
 router.use(healthRouter);
+router.use(v1PublicRouter);
 // Bicrypto v5 contract adapter — mounted FIRST so /auth/register (PoW),
 // /auth/login/flutter, /auth/refresh, /settings, /exchange/* and the futures
 // stubs match the Flutter contract. The adapter intentionally does NOT
