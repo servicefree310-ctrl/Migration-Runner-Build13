@@ -16,9 +16,12 @@
  * and per-bot PnL is updated, but no actual `orders` rows are placed (so
  * we don't need a matching engine cutover). The user-side wallet is still
  * adjusted via `bot_trades` accounting so the displayed PnL is real.
+ *
+ * PnL, notional, and qty are ALWAYS stored in USD / base-coin units so the
+ * frontend can display them consistently regardless of the quote currency.
  */
-import { db, tradingBotsTable, botTradesTable, walletsTable, coinsTable } from "@workspace/db";
-import { and, eq, sql } from "drizzle-orm";
+import { db, tradingBotsTable, botTradesTable } from "@workspace/db";
+import { eq, sql } from "drizzle-orm";
 import { isLeader } from "./leader";
 import { logger } from "./logger";
 import { getRawTick } from "./price-service";
@@ -32,83 +35,100 @@ type GridConfig = {
   upperPrice: number;
   gridLevels: number;
   totalAmountUsd: number;
-  lastBuyPrice?: number;
-  lastSellPrice?: number;
+  lastBuyPrice?: number;   // stored in quote currency for trigger comparison
+  lastSellPrice?: number;  // stored in quote currency for trigger comparison
 };
 
 type DcaConfig = {
   amountUsd: number;
   intervalMin: number;
   totalCapUsd: number;
-  priceFloor?: number;
-  priceCeil?: number;
+  priceFloor?: number;   // in quote currency
+  priceCeil?: number;    // in quote currency
   spentUsd?: number;
   lastBuyAt?: string;
 };
 
-// Return the external index price of `baseSymbol` denominated in `quoteSymbol`.
-//   BTC, INR  → BTC index price in INR  (₹7,500,000)
-//   BTC, USDT → BTC index price in USDT ($95,000)
-//   BTC       → BTC index price in USDT (backwards-compat default)
-// Uses getRawTick() (non-jittered) so UI price jitter never contaminates fills.
-function getLivePrice(baseSymbol: string, quoteSymbol?: string): number {
+/**
+ * Returns the live price of `baseSymbol` in `quoteSymbol`.
+ *   getLivePriceQuote("BTC", "INR")  → ₹7,500,000
+ *   getLivePriceQuote("BTC", "USDT") → $95,000
+ * Uses getRawTick() (non-jittered) so UI price jitter never contaminates fills.
+ */
+function getLivePriceQuote(baseSymbol: string, quoteSymbol: string): number {
   const base = baseSymbol.replace(/[\/\-]?(?:USDT|INR|BTC|ETH|BNB)$/i, "").toUpperCase() || baseSymbol.toUpperCase();
   const bTick = getRawTick(base);
   if (!bTick || bTick.usdt <= 0) return 0;
-  const q = (quoteSymbol ?? "USDT").toUpperCase();
+  const q = quoteSymbol.toUpperCase();
   if (q === "INR")  return bTick.inr;
   if (q === "USDT") return bTick.usdt;
-  // Cross-rate: base / quote via USDT
   const qTick = getRawTick(q);
   if (!qTick || qTick.usdt <= 0) return 0;
   return bTick.usdt / qTick.usdt;
 }
 
+/** Always returns price in USDT — used for qty/notional/PnL so they are always in USD */
+function getLivePriceUsd(baseSymbol: string): number {
+  return getLivePriceQuote(baseSymbol, "USDT");
+}
+
 async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
   const cfg = bot.config as unknown as GridConfig;
   if (!cfg || !cfg.lowerPrice || !cfg.upperPrice || !cfg.gridLevels) return;
-  // Use index price in quote currency (INR for INR-quoted pairs, USDT otherwise)
-  const price = getLivePrice(bot.baseSymbol ?? bot.symbol, bot.quoteSymbol ?? "USDT");
-  if (!price) return;
-  if (price < cfg.lowerPrice || price > cfg.upperPrice) return;
 
-  const range = cfg.upperPrice - cfg.lowerPrice;
-  const step = range / Math.max(1, cfg.gridLevels - 1);
+  const quoteSymbol = (bot.quoteSymbol ?? "USDT").toUpperCase();
+  const base        = bot.baseSymbol ?? bot.symbol;
+
+  // Use quote-currency price for range trigger (user configured bounds in quote currency)
+  const priceQuote = getLivePriceQuote(base, quoteSymbol);
+  if (!priceQuote) return;
+  if (priceQuote < cfg.lowerPrice || priceQuote > cfg.upperPrice) return;
+
+  // Use USD price for all qty/notional/PnL so stored values are always in USD
+  const priceUsd = quoteSymbol === "USDT" ? priceQuote : getLivePriceUsd(base);
+  if (!priceUsd) return;
+
+  const range      = cfg.upperPrice - cfg.lowerPrice;
+  const step       = range / Math.max(1, cfg.gridLevels - 1);
   const perGridUsd = cfg.totalAmountUsd / cfg.gridLevels;
-  const lastBuy = cfg.lastBuyPrice ?? 0;
-  const lastSell = cfg.lastSellPrice ?? 0;
+  const lastBuy    = cfg.lastBuyPrice ?? 0;   // quote currency
+  const lastSell   = cfg.lastSellPrice ?? 0;  // quote currency
 
   // BUY trigger: price dropped >= step below lastBuy (or we've never bought)
-  if (!lastBuy || price <= lastBuy - step) {
-    const qty = perGridUsd / price;
+  if (!lastBuy || priceQuote <= lastBuy - step) {
+    const qty = perGridUsd / priceUsd;  // USD / (USD/base) = base units ✓
     await db.insert(botTradesTable).values({
       botId: bot.id, userId: bot.userId, side: "buy",
-      price: String(price), qty: String(qty), notional: String(perGridUsd),
+      price: String(priceUsd), qty: String(qty), notional: String(perGridUsd),
       reason: "grid:buy_step",
     });
     await db.update(tradingBotsTable).set({
-      totalTrades: bot.totalTrades + 1,
+      totalTrades: sql`${tradingBotsTable.totalTrades} + 1`,
       lastRunAt: new Date(),
-      config: { ...cfg, lastBuyPrice: price } as unknown as Record<string, unknown>,
+      config: { ...cfg, lastBuyPrice: priceQuote } as unknown as Record<string, unknown>,
     }).where(eq(tradingBotsTable.id, bot.id));
     return;
   }
 
   // SELL trigger: price rose >= step above lastSell (and we have a recent buy)
-  if (lastBuy && (!lastSell || price >= lastSell + step) && price >= lastBuy + step) {
-    const qty = perGridUsd / lastBuy;
-    const pnl = (price - lastBuy) * qty;
+  if (lastBuy && (!lastSell || priceQuote >= lastSell + step) && priceQuote >= lastBuy + step) {
+    // Reconstruct USD price at last buy via current cross-rate (approximation for simulation)
+    const lastBuyUsd = quoteSymbol === "USDT"
+      ? lastBuy
+      : (lastBuy / (priceQuote > 0 ? priceQuote : 1)) * priceUsd;
+    const qty    = perGridUsd / (lastBuyUsd > 0 ? lastBuyUsd : priceUsd);  // base units ✓
+    const pnlUsd = (priceUsd - lastBuyUsd) * qty;                          // USD PnL ✓
     await db.insert(botTradesTable).values({
       botId: bot.id, userId: bot.userId, side: "sell",
-      price: String(price), qty: String(qty), notional: String(qty * price),
-      pnlUsd: String(pnl), reason: "grid:sell_step",
+      price: String(priceUsd), qty: String(qty), notional: String(qty * priceUsd),
+      pnlUsd: String(pnlUsd), reason: "grid:sell_step",
     });
     await db.update(tradingBotsTable).set({
-      totalTrades: bot.totalTrades + 1,
-      successfulTrades: bot.successfulTrades + (pnl > 0 ? 1 : 0),
-      realizedPnlUsd: sql`${tradingBotsTable.realizedPnlUsd} + ${String(pnl)}`,
+      totalTrades:      sql`${tradingBotsTable.totalTrades} + 1`,
+      successfulTrades: sql`${tradingBotsTable.successfulTrades} + ${pnlUsd > 0 ? 1 : 0}`,
+      realizedPnlUsd:   sql`${tradingBotsTable.realizedPnlUsd} + ${String(pnlUsd)}`,
       lastRunAt: new Date(),
-      config: { ...cfg, lastSellPrice: price } as unknown as Record<string, unknown>,
+      config: { ...cfg, lastSellPrice: priceQuote } as unknown as Record<string, unknown>,
     }).where(eq(tradingBotsTable.id, bot.id));
   }
 }
@@ -116,13 +136,17 @@ async function runGridTick(bot: typeof tradingBotsTable.$inferSelect): Promise<v
 async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
   const cfg = bot.config as unknown as DcaConfig;
   if (!cfg || !cfg.amountUsd || !cfg.intervalMin) return;
-  // Index price in quote currency (INR or USDT)
-  const price = getLivePrice(bot.baseSymbol ?? bot.symbol, bot.quoteSymbol ?? "USDT");
-  if (!price) return;
-  if (cfg.priceFloor && price < cfg.priceFloor) return;
-  if (cfg.priceCeil && price > cfg.priceCeil) return;
 
-  const lastAt = cfg.lastBuyAt ? new Date(cfg.lastBuyAt).getTime() : 0;
+  const quoteSymbol = (bot.quoteSymbol ?? "USDT").toUpperCase();
+  const base        = bot.baseSymbol ?? bot.symbol;
+
+  // Use quote-currency price for floor/ceil trigger (user configured bounds in quote currency)
+  const priceQuote = getLivePriceQuote(base, quoteSymbol);
+  if (!priceQuote) return;
+  if (cfg.priceFloor && priceQuote < cfg.priceFloor) return;
+  if (cfg.priceCeil  && priceQuote > cfg.priceCeil)  return;
+
+  const lastAt  = cfg.lastBuyAt ? new Date(cfg.lastBuyAt).getTime() : 0;
   const sinceMs = Date.now() - lastAt;
   if (sinceMs < cfg.intervalMin * 60_000) return;
 
@@ -142,14 +166,19 @@ async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<vo
   }
 
   const buyAmount = Math.min(cfg.amountUsd, cfg.totalCapUsd ? cfg.totalCapUsd - spent : cfg.amountUsd);
-  const qty = buyAmount / price;
+
+  // Use USD price for qty so it's always in base units regardless of quote currency
+  const priceUsd = quoteSymbol === "USDT" ? priceQuote : getLivePriceUsd(base);
+  if (!priceUsd) return;
+
+  const qty = buyAmount / priceUsd;  // USD / (USD/base) = base units ✓
   await db.insert(botTradesTable).values({
     botId: bot.id, userId: bot.userId, side: "buy",
-    price: String(price), qty: String(qty), notional: String(buyAmount),
+    price: String(priceUsd), qty: String(qty), notional: String(buyAmount),
     reason: "dca:scheduled",
   });
   await db.update(tradingBotsTable).set({
-    totalTrades: bot.totalTrades + 1,
+    totalTrades:      sql`${tradingBotsTable.totalTrades} + 1`,
     totalInvestedUsd: sql`${tradingBotsTable.totalInvestedUsd} + ${String(buyAmount)}`,
     lastRunAt: new Date(),
     config: { ...cfg, spentUsd: spent + buyAmount, lastBuyAt: new Date().toISOString() } as unknown as Record<string, unknown>,
@@ -157,11 +186,11 @@ async function runDcaTick(bot: typeof tradingBotsTable.$inferSelect): Promise<vo
 }
 
 async function recomputeUnrealizedPnl(bot: typeof tradingBotsTable.$inferSelect): Promise<void> {
-  // sum(buy qty) - sum(sell qty) = current position; mark at live price
+  // All stored prices/notionals are in USD (fixed in runGridTick / runDcaTick)
   const trades = await db.select().from(botTradesTable).where(eq(botTradesTable.botId, bot.id));
-  let buyQty = 0, buyNotional = 0, sellQty = 0;
+  let buyQty = 0, buyNotionalUsd = 0, sellQty = 0;
   for (const t of trades) {
-    if (t.side === "buy") { buyQty += Number(t.qty); buyNotional += Number(t.notional); }
+    if (t.side === "buy") { buyQty += Number(t.qty); buyNotionalUsd += Number(t.notional); }
     else { sellQty += Number(t.qty); }
   }
   const pos = buyQty - sellQty;
@@ -169,9 +198,9 @@ async function recomputeUnrealizedPnl(bot: typeof tradingBotsTable.$inferSelect)
     await db.update(tradingBotsTable).set({ unrealizedPnlUsd: "0" }).where(eq(tradingBotsTable.id, bot.id));
     return;
   }
-  const avgCost = buyQty > 0 ? buyNotional / buyQty : 0;
-  const price = getLivePrice(bot.baseSymbol ?? bot.symbol, bot.quoteSymbol ?? "USDT");
-  const upnl = (price - avgCost) * pos;
+  const avgCostUsd = buyQty > 0 ? buyNotionalUsd / buyQty : 0;  // USD/base ✓
+  const priceUsd   = getLivePriceUsd(bot.baseSymbol ?? bot.symbol);
+  const upnl       = (priceUsd - avgCostUsd) * pos;              // USD ✓
   await db.update(tradingBotsTable).set({ unrealizedPnlUsd: String(upnl) })
     .where(eq(tradingBotsTable.id, bot.id));
 }

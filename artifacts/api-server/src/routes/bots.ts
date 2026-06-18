@@ -86,6 +86,12 @@ router.post("/bots", requireAuth, async (req, res): Promise<void> => {
 router.post("/bots/:id/start", requireAuth, async (req, res): Promise<void> => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) { res.status(400).json({ error: "bad id" }); return; }
+  // Fetch first so we can be idempotent: if already running, return as-is without
+  // overwriting startedAt (prevents double-click from erasing the original start time).
+  const [current] = await db.select().from(tradingBotsTable)
+    .where(and(eq(tradingBotsTable.id, id), eq(tradingBotsTable.userId, req.user!.id)));
+  if (!current) { res.status(404).json({ error: "not found" }); return; }
+  if (current.status === "running") { res.json({ bot: current }); return; }
   const [row] = await db.update(tradingBotsTable).set({
     status: "running",
     startedAt: new Date(),

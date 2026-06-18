@@ -126,10 +126,12 @@ function BotCard({ bot, onSelect }: { bot: Bot; onSelect: () => void }) {
   const startMut = useMutation({
     mutationFn: () => post(`/bots/${bot.id}/start`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["/bots"] }); toast.success("Bot started"); },
+    onError: (e: any) => toast.error(e?.message || "Could not start bot"),
   });
   const stopMut = useMutation({
     mutationFn: () => post(`/bots/${bot.id}/stop`),
     onSuccess: () => { qc.invalidateQueries({ queryKey: ["/bots"] }); toast.success("Bot stopped"); },
+    onError: (e: any) => toast.error(e?.message || "Could not stop bot"),
   });
   const delMut = useMutation({
     mutationFn: () => del(`/bots/${bot.id}`),
@@ -164,11 +166,11 @@ function BotCard({ bot, onSelect }: { bot: Bot; onSelect: () => void }) {
             </div>
             <div className="flex items-center gap-1">
               {bot.status === "running" ? (
-                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => stopMut.mutate()}>
+                <Button variant="ghost" size="icon" className="h-8 w-8" onClick={() => stopMut.mutate()} disabled={stopMut.isPending}>
                   <Pause className="h-3.5 w-3.5" />
                 </Button>
-              ) : bot.status === "stopped" ? (
-                <Button variant="ghost" size="icon" className="h-8 w-8 text-emerald-400" onClick={() => startMut.mutate()}>
+              ) : (bot.status === "stopped" || bot.status === "paused") ? (
+                <Button variant="ghost" size="icon" className="h-8 w-8 text-emerald-400" onClick={() => startMut.mutate()} disabled={startMut.isPending}>
                   <Play className="h-3.5 w-3.5" />
                 </Button>
               ) : null}
@@ -253,7 +255,7 @@ function CreateBotDialog() {
     onSuccess: (res: any) => {
       qc.invalidateQueries({ queryKey: ["/bots"] });
       setOpen(false); setName(""); setLower(""); setUpper(""); setTotal(""); setAmount(""); setCap("");
-      setBotSuccess({ kind: "bot", botId: res?.id, botName: name || "New Bot", botType: type, pair });
+      setBotSuccess({ kind: "bot", botId: res?.bot?.id, botName: name || "New Bot", botType: type, pair });
     },
     onError: (e: any) => toast.error(e?.message || "Could not create bot"),
   });
@@ -384,9 +386,9 @@ function BotDetailDialog({ botId, open, onClose }: { botId: number; open: boolea
                 <span className={t.side === "buy" ? "text-emerald-400 inline-flex items-center gap-1" : "text-rose-400 inline-flex items-center gap-1"}>
                   {t.side === "buy" ? <ArrowDown className="h-3 w-3" /> : <ArrowUp className="h-3 w-3" />} {t.side}
                 </span>
-                <span>{Number(t.price).toFixed(2)} USDT</span>
+                <span>{Number(t.price).toFixed(2)} {bot?.quoteSymbol ?? "USDT"}</span>
                 <span>{Number(t.qty).toFixed(6)}</span>
-                <span>{Number(t.notional).toFixed(2)} USDT</span>
+                <span>{Number(t.notional).toFixed(2)} {bot?.quoteSymbol ?? "USDT"}</span>
                 <span className={`text-right ${Number(t.pnlUsd) >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                   {Number(t.pnlUsd) ? `${Number(t.pnlUsd) >= 0 ? "+" : ""}${Number(t.pnlUsd).toFixed(2)} USDT` : "—"}
                 </span>
