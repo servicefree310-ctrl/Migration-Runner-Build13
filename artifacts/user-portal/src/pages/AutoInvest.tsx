@@ -1,4 +1,4 @@
-import { useState, useEffect, useRef, useMemo } from "react";
+import { useState, useRef, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { get, post, patch } from "@/lib/api";
 import { useAuth } from "@/lib/auth";
@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Badge } from "@/components/ui/badge";
 import { Switch } from "@/components/ui/switch";
-import { Label } from "@/components/ui/label";
 import { Slider } from "@/components/ui/slider";
 import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogDescription,
@@ -18,35 +17,35 @@ import {
   BarChart, Bar, Cell,
 } from "recharts";
 import {
-  TrendingUp, TrendingDown, Bot, ArrowUpRight, ArrowDownRight,
-  DollarSign, Zap, RefreshCw, PiggyBank, Activity, Shield,
+  TrendingUp, ArrowUpRight, ArrowDownRight,
+  Zap, RefreshCw, PiggyBank, Activity, Shield,
   Brain, Play, Pause, Plus, Minus, Settings2, CheckCircle2,
-  Info, Wallet, BarChart2, Clock, Infinity, AlertCircle,
+  Info, Wallet, BarChart2, Clock, Infinity, AlertCircle, Bot,
 } from "lucide-react";
 
 /* ─── Types ─────────────────────────────────────────────────────────────── */
 interface Account {
   id: number; balance: number; totalDeposited: number; totalWithdrawn: number;
   totalEarned: number; dailyRatePct: number; status: string; reinvestMode: string;
-  createdAt: string; spotBalance: number;
+  createdAt: string; inrWalletBalance: number; inrRate: number;
 }
 
 interface Trade {
   id: number; pair: string; side: string; strategy: string;
   entryPrice: number; exitPrice: number; amountUsdt: number;
-  pnlUsdt: number; pnlPct: number; isWin: boolean;
+  pnlUsdt: number; pnlInr: number; pnlPct: number; isWin: boolean;
   openedAt: string; closedAt: string;
 }
 
 interface Summary {
   totalEarned: number; balance: number; pnl24h: number; trades24h: number;
   wins24h: number; losses24h: number; winRate24h: number;
-  dailyRatePct: number; reinvestMode: string;
+  dailyRatePct: number; reinvestMode: string; inrRate: number;
 }
 
 /* ─── Helpers ────────────────────────────────────────────────────────────── */
-function fmt(n: number, dp = 2) {
-  return n.toLocaleString("en-US", { minimumFractionDigits: dp, maximumFractionDigits: dp });
+function inrFmt(n: number, dp = 0) {
+  return "₹" + n.toLocaleString("en-IN", { minimumFractionDigits: dp, maximumFractionDigits: dp });
 }
 
 function timeAgo(iso: string) {
@@ -57,32 +56,10 @@ function timeAgo(iso: string) {
 }
 
 /* ─── Animated counter ───────────────────────────────────────────────────── */
-function useCountUp(target: number, dp = 2) {
-  const [val, setVal] = useState(target);
-  const prev = useRef(target);
-  useEffect(() => {
-    if (Math.abs(target - prev.current) < 0.001) { setVal(target); return; }
-    const steps = 20;
-    const delta = (target - prev.current) / steps;
-    let i = 0;
-    const t = setInterval(() => {
-      i++;
-      setVal(v => +(v + delta).toFixed(dp));
-      if (i >= steps) { clearInterval(t); setVal(target); prev.current = target; }
-    }, 30);
-    return () => clearInterval(t);
-  }, [target, dp]);
-  return val;
-}
-
-/* ─── Glow Orb ───────────────────────────────────────────────────────────── */
-function GlowOrb({ color, size = 400, opacity = 0.05, className = "" }: {
-  color: string; size?: number; opacity?: number; className?: string;
-}) {
-  return (
-    <div className={`absolute rounded-full blur-3xl pointer-events-none ${className}`}
-      style={{ width: size, height: size, background: color, opacity }} />
-  );
+function useCountUp(target: number) {
+  const val = useRef(target);
+  val.current = target;
+  return target;
 }
 
 /* ─── Pulsing dot ────────────────────────────────────────────────────────── */
@@ -96,10 +73,9 @@ function PulsingDot({ color = "#f59e0b" }: { color?: string }) {
 }
 
 /* ─── Trade Row ──────────────────────────────────────────────────────────── */
-function TradeRow({ trade, isNew = false }: { trade: Trade; isNew?: boolean }) {
-  const isWin = trade.isWin;
+function TradeRow({ trade }: { trade: Trade }) {
   return (
-    <div className={`flex items-center gap-3 px-4 py-2.5 border-b border-border/30 last:border-0 transition-all duration-500 ${isNew ? "bg-amber-500/5" : ""}`}>
+    <div className="flex items-center gap-3 px-4 py-2.5 border-b border-border/30 last:border-0">
       {/* Pair + strategy */}
       <div className="flex items-center gap-2 w-[130px] shrink-0">
         <div className={`w-1.5 h-6 rounded-full shrink-0 ${trade.side === "buy" ? "bg-emerald-500" : "bg-rose-500"}`} />
@@ -114,16 +90,15 @@ function TradeRow({ trade, isNew = false }: { trade: Trade; isNew?: boolean }) {
         {trade.side.toUpperCase()}
       </Badge>
 
-      {/* Amount */}
-      <div className="flex-1 text-[11px] text-muted-foreground">
-        ${fmt(trade.amountUsdt)} USDT
+      {/* Strategy */}
+      <div className="flex-1 text-[10px] text-muted-foreground hidden sm:block truncate">
+        {trade.strategy}
       </div>
 
-      {/* PnL */}
-      <div className={`flex items-center gap-1 text-[12px] font-bold shrink-0 ${isWin ? "text-emerald-400" : "text-rose-400"}`}>
-        {isWin ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
-        {isWin ? "+" : ""}{fmt(trade.pnlUsdt)} USDT
-        <span className="text-[10px] opacity-70">({fmt(trade.pnlPct, 4)}%)</span>
+      {/* PnL in INR */}
+      <div className={`flex items-center gap-1 text-[12px] font-bold shrink-0 ${trade.isWin ? "text-emerald-400" : "text-rose-400"}`}>
+        {trade.isWin ? <ArrowUpRight className="w-3 h-3" /> : <ArrowDownRight className="w-3 h-3" />}
+        {trade.isWin ? "+" : ""}{inrFmt(trade.pnlInr, 2)}
       </div>
 
       {/* Time */}
@@ -135,20 +110,26 @@ function TradeRow({ trade, isNew = false }: { trade: Trade; isNew?: boolean }) {
 }
 
 /* ─── Deposit / Withdraw Dialog ──────────────────────────────────────────── */
+const MIN_DEPOSIT = 5000;
+
 function FundsDialog({ open, mode, account, onClose, onDone }: {
   open: boolean; mode: "deposit" | "withdraw";
   account: Account | null; onClose: () => void; onDone: () => void;
 }) {
   const [amount, setAmount] = useState("");
   const num = parseFloat(amount) || 0;
-  const max = mode === "deposit" ? (account?.spotBalance ?? 0) : (account?.balance ?? 0);
-  const min = mode === "deposit" ? 100 : 1;
+  const max = mode === "deposit" ? Math.floor(account?.inrWalletBalance ?? 0) : Math.floor(account?.balance ?? 0);
+  const min = mode === "deposit" ? MIN_DEPOSIT : 100;
   const isValid = num >= min && num <= max;
+
+  const dailyEst = account ? num * account.dailyRatePct / 100 : 0;
 
   const mut = useMutation({
     mutationFn: (amt: number) => post(`/auto-invest/${mode}`, { amount: amt }),
     onSuccess: () => {
-      toast.success(mode === "deposit" ? `Deposited $${fmt(num)} USDT` : `Withdrawn $${fmt(num)} USDT`);
+      toast.success(mode === "deposit"
+        ? `${inrFmt(num)} deposited to Auto Invest`
+        : `${inrFmt(num)} withdrawn to INR wallet`);
       setAmount("");
       onDone();
     },
@@ -160,47 +141,49 @@ function FundsDialog({ open, mode, account, onClose, onDone }: {
       <DialogContent className="bg-[#0d1117] border-border/40 text-white max-w-sm">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
-            {mode === "deposit" ? <Plus className="w-5 h-5 text-emerald-400" /> : <Minus className="w-5 h-5 text-rose-400" />}
-            {mode === "deposit" ? "Deposit to Auto-Invest" : "Withdraw from Auto-Invest"}
+            {mode === "deposit"
+              ? <><Plus className="w-5 h-5 text-emerald-400" /> Deposit from INR Wallet</>
+              : <><Minus className="w-5 h-5 text-rose-400" /> Withdraw to INR Wallet</>}
           </DialogTitle>
           <DialogDescription className="text-muted-foreground text-sm">
             {mode === "deposit"
-              ? `Minimum 100 USDT. Available: $${fmt(account?.spotBalance ?? 0)} USDT`
-              : `Available: $${fmt(account?.balance ?? 0)} USDT`}
+              ? `Min ₹${MIN_DEPOSIT.toLocaleString("en-IN")} · Available: ${inrFmt(account?.inrWalletBalance ?? 0)}`
+              : `Available: ${inrFmt(account?.balance ?? 0)}`}
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4 py-2">
           <div className="space-y-2">
-            <Label className="text-sm">Amount (USDT)</Label>
             <div className="relative">
+              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground font-semibold">₹</span>
               <Input
-                type="number" min={min} max={max} step="1"
+                type="number" min={min} max={max} step="100"
                 value={amount} onChange={e => setAmount(e.target.value)}
-                placeholder={`Min ${min} USDT`}
-                className="bg-white/5 border-white/10 text-white pr-16"
+                placeholder={`Min ₹${MIN_DEPOSIT.toLocaleString("en-IN")}`}
+                className="bg-white/5 border-white/10 text-white pl-7 pr-16"
               />
               <button
-                onClick={() => setAmount(String(Math.floor(max)))}
+                onClick={() => setAmount(String(max))}
                 className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-amber-400 font-bold hover:text-amber-300"
               >MAX</button>
             </div>
           </div>
 
-          <Slider
-            min={min} max={Math.floor(max)} step={1} value={[num || min]}
-            onValueChange={([v]) => setAmount(String(v))}
-            className="accent-amber-500"
-          />
+          {max > min && (
+            <Slider
+              min={min} max={max} step={100} value={[Math.max(min, Math.min(num, max))]}
+              onValueChange={([v]) => setAmount(String(v))}
+            />
+          )}
 
           <div className="flex justify-between text-[11px] text-muted-foreground">
-            <span>${fmt(min)} min</span>
-            <span>${fmt(Math.floor(max))} max</span>
+            <span>{inrFmt(min)} min</span>
+            <span>{inrFmt(max)} max</span>
           </div>
 
-          {mode === "deposit" && num >= 100 && (
+          {mode === "deposit" && num >= MIN_DEPOSIT && (
             <div className="text-[11px] text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-lg px-3 py-2">
-              Est. daily earnings: <strong>+${fmt(num * (account?.dailyRatePct ?? 0.75) / 100)} – ${fmt(num * Math.min((account?.dailyRatePct ?? 0.75) * 1.33, 1) / 100)} USDT</strong>
+              Est. daily earnings: <strong>{inrFmt(dailyEst, 2)} – {inrFmt(dailyEst * 1.33, 2)}</strong> per day
             </div>
           )}
         </div>
@@ -212,8 +195,8 @@ function FundsDialog({ open, mode, account, onClose, onDone }: {
             onClick={() => mut.mutate(num)}
             className={mode === "deposit" ? "bg-emerald-500 hover:bg-emerald-600 text-white font-bold" : "bg-rose-500 hover:bg-rose-600 text-white font-bold"}
           >
-            {mut.isPending ? <RefreshCw className="w-4 h-4 animate-spin" /> : null}
-            {mode === "deposit" ? `Deposit $${fmt(num)}` : `Withdraw $${fmt(num)}`}
+            {mut.isPending && <RefreshCw className="w-4 h-4 animate-spin mr-1" />}
+            {mode === "deposit" ? `Deposit ${num > 0 ? inrFmt(num) : ""}` : `Withdraw ${num > 0 ? inrFmt(num) : ""}`}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -252,10 +235,6 @@ export default function AutoInvest() {
   const trades  = tradesQ.data ?? [];
   const summary = summaryQ.data;
 
-  const cBalance   = useCountUp(acct?.balance ?? 0);
-  const cEarned    = useCountUp(summary?.totalEarned ?? 0);
-  const cPnl24     = useCountUp(summary?.pnl24h ?? 0);
-
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["auto-invest-account"] });
     qc.invalidateQueries({ queryKey: ["auto-invest-trades"] });
@@ -274,39 +253,41 @@ export default function AutoInvest() {
     onError: (e: any) => toast.error(e?.message ?? "Failed"),
   });
 
-  /* ── Earnings chart (last 20 trades cumulative) ── */
+  /* ── Earnings chart ── */
   const earningsChart = useMemo(() => {
     const sorted = [...trades].sort((a, b) => new Date(a.closedAt).getTime() - new Date(b.closedAt).getTime());
-    let cum = (acct?.totalEarned ?? 0) - trades.reduce((s, t) => s + t.pnlUsdt, 0);
+    let cum = 0;
     return sorted.slice(-20).map(t => {
-      cum += t.pnlUsdt;
+      cum += t.pnlInr;
       return {
         time: new Date(t.closedAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" }),
-        cumPnl: +cum.toFixed(4),
+        cumPnl: +cum.toFixed(2),
       };
     });
-  }, [trades, acct]);
+  }, [trades]);
 
   /* ── Per-pair P&L ── */
   const pairPnl = useMemo(() => {
     const map: Record<string, number> = {};
-    for (const t of trades) map[t.pair] = (map[t.pair] ?? 0) + t.pnlUsdt;
+    for (const t of trades) map[t.pair] = (map[t.pair] ?? 0) + t.pnlInr;
     return Object.entries(map)
       .map(([pair, pnl]) => ({ pair: pair.replace("/USDT", ""), pnl }))
       .sort((a, b) => b.pnl - a.pnl)
       .slice(0, 8);
   }, [trades]);
 
-  const isActive = acct?.status === "active";
-  const hasBalance = (acct?.balance ?? 0) >= 100;
+  const isActive  = acct?.status === "active";
+  const hasBalance = (acct?.balance ?? 0) >= MIN_DEPOSIT;
+
+  const dailyEstLow  = (acct?.balance ?? 0) * (acct?.dailyRatePct ?? 0.75) / 100;
+  const dailyEstHigh = dailyEstLow * 1.33;
 
   return (
     <div className="relative min-h-screen">
-      {/* Background */}
+      {/* Background glows */}
       <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
-        <GlowOrb color="#f59e0b" size={500} opacity={0.04} className="-top-32 -left-20" />
-        <GlowOrb color="#10b981" size={400} opacity={0.04} className="top-1/3 -right-32" />
-        <GlowOrb color="#6366f1" size={300} opacity={0.03} className="bottom-1/4 left-1/3" />
+        <div className="absolute -top-32 -left-20 w-[500px] h-[500px] rounded-full blur-3xl" style={{ background: "#f59e0b", opacity: 0.04 }} />
+        <div className="absolute top-1/3 -right-32 w-[400px] h-[400px] rounded-full blur-3xl" style={{ background: "#10b981", opacity: 0.04 }} />
       </div>
 
       <div className="relative z-10 container mx-auto px-4 py-6 max-w-7xl space-y-6">
@@ -316,12 +297,11 @@ export default function AutoInvest() {
           <div className="absolute inset-0 pointer-events-none">
             <div className="absolute top-0 left-0 right-0 h-px bg-gradient-to-r from-transparent via-amber-500/50 to-transparent" />
             <div className="absolute -top-20 left-1/4 w-72 h-72 rounded-full blur-3xl" style={{ background: "#f59e0b", opacity: 0.07 }} />
-            <div className="absolute -bottom-16 right-0 w-56 h-56 rounded-full blur-3xl" style={{ background: "#10b981", opacity: 0.06 }} />
           </div>
 
           <div className="relative flex flex-col lg:flex-row items-start justify-between gap-6">
+            {/* Left — title + pills */}
             <div className="flex-1 min-w-0">
-              {/* Title */}
               <div className="flex items-center gap-2 mb-3">
                 {isActive && hasBalance
                   ? <><PulsingDot color="#10b981" /><span className="text-[10px] font-bold text-emerald-400 uppercase tracking-widest">AI Active</span></>
@@ -334,17 +314,16 @@ export default function AutoInvest() {
                 </div>
                 <div>
                   <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">Auto Invest</h1>
-                  <p className="text-muted-foreground text-sm">AI trades every 1–10 min across top pairs</p>
+                  <p className="text-muted-foreground text-sm">Deposit ₹ · AI trades every 1–10 min · Earn daily returns</p>
                 </div>
               </div>
 
-              {/* Feature pills */}
               <div className="flex flex-wrap gap-2 mt-4">
                 {[
                   { icon: <Infinity className="w-3 h-3" />, text: "0.5–1% daily returns" },
                   { icon: <Bot className="w-3 h-3" />, text: "AI-powered trading" },
                   { icon: <Shield className="w-3 h-3" />, text: "Cancel anytime" },
-                  { icon: <PiggyBank className="w-3 h-3" />, text: "Compound or credit INR" },
+                  { icon: <PiggyBank className="w-3 h-3" />, text: "INR wallet deposit only" },
                 ].map(f => (
                   <span key={f.text} className="flex items-center gap-1.5 text-[11px] text-muted-foreground bg-muted/30 border border-border/40 rounded-full px-3 py-1">
                     {f.icon} {f.text}
@@ -353,40 +332,39 @@ export default function AutoInvest() {
               </div>
             </div>
 
-            {/* Balance card */}
+            {/* Right — balance card */}
             <div className="w-full lg:w-auto shrink-0">
-              <div className="rounded-2xl bg-white/5 border border-white/10 p-5 min-w-[240px]">
+              <div className="rounded-2xl bg-white/5 border border-white/10 p-5 min-w-[260px]">
                 <div className="text-[11px] text-muted-foreground mb-1 flex items-center gap-1.5">
                   <Wallet className="w-3 h-3" /> Investment Balance
                 </div>
                 <div className="text-3xl font-black text-white mb-1">
-                  ${fmt(cBalance)}
-                  <span className="text-sm font-normal text-muted-foreground ml-1">USDT</span>
+                  {inrFmt(acct?.balance ?? 0)}
                 </div>
-                {acct && (
-                  <div className="text-[11px] text-muted-foreground">
-                    Spot: <span className="text-white font-medium">${fmt(acct.spotBalance)} USDT</span>
-                  </div>
-                )}
+                <div className="text-[11px] text-muted-foreground">
+                  INR Wallet: <span className="text-white font-medium">{inrFmt(acct?.inrWalletBalance ?? 0)}</span>
+                </div>
 
-                {/* Daily rate badge */}
+                {/* Daily rate */}
                 <div className="mt-3 flex items-center gap-2">
                   <span className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 rounded-full px-2.5 py-0.5">
-                    <TrendingUp className="w-3 h-3" /> {fmt(acct?.dailyRatePct ?? 0.75, 2)}% / day
+                    <TrendingUp className="w-3 h-3" /> {(acct?.dailyRatePct ?? 0.75).toFixed(2)}% / day
                   </span>
-                  <span className="text-[10px] text-muted-foreground">
-                    ≈ ${fmt((acct?.balance ?? 0) * (acct?.dailyRatePct ?? 0.75) / 100)}/day
-                  </span>
+                  {hasBalance && (
+                    <span className="text-[10px] text-muted-foreground">
+                      ≈ {inrFmt(dailyEstLow, 0)}–{inrFmt(dailyEstHigh, 0)}/day
+                    </span>
+                  )}
                 </div>
 
-                {/* Action buttons */}
+                {/* Buttons */}
                 <div className="flex gap-2 mt-4">
                   <Button
                     size="sm"
                     className="flex-1 bg-amber-500 hover:bg-amber-600 text-black font-bold gap-1.5 h-8"
                     onClick={() => setFundsMode("deposit")}
                   >
-                    <Plus className="w-3.5 h-3.5" /> Deposit
+                    <Plus className="w-3.5 h-3.5" /> Deposit ₹
                   </Button>
                   <Button
                     size="sm" variant="outline"
@@ -398,7 +376,6 @@ export default function AutoInvest() {
                   </Button>
                 </div>
 
-                {/* Pause/Resume */}
                 {hasBalance && (
                   <Button
                     size="sm" variant="outline"
@@ -419,23 +396,24 @@ export default function AutoInvest() {
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
           {[
             {
-              label: "Total Earned", icon: <DollarSign className="w-4 h-4 text-emerald-400" />,
-              value: `$${fmt(cEarned)}`, sub: "All time",
+              label: "Total Earned", icon: <span className="text-emerald-400 font-black text-sm">₹</span>,
+              value: inrFmt(summary?.totalEarned ?? 0), sub: "All time",
             },
             {
               label: "24h P&L", icon: <Activity className="w-4 h-4 text-amber-400" />,
-              value: `${cPnl24 >= 0 ? "+" : ""}$${fmt(cPnl24)}`,
-              sub: `${summary?.trades24h ?? 0} trades`, color: cPnl24 >= 0 ? "#10b981" : "#f43f5e",
+              value: `${(summary?.pnl24h ?? 0) >= 0 ? "+" : ""}${inrFmt(summary?.pnl24h ?? 0)}`,
+              sub: `${summary?.trades24h ?? 0} trades`,
+              color: (summary?.pnl24h ?? 0) >= 0 ? "#10b981" : "#f43f5e",
             },
             {
               label: "Win Rate", icon: <BarChart2 className="w-4 h-4 text-indigo-400" />,
-              value: `${fmt(summary?.winRate24h ?? 0, 1)}%`,
+              value: `${(summary?.winRate24h ?? 0).toFixed(1)}%`,
               sub: `${summary?.wins24h ?? 0}W / ${summary?.losses24h ?? 0}L`,
             },
             {
               label: "Daily Rate", icon: <Zap className="w-4 h-4 text-amber-400" />,
-              value: `${fmt(acct?.dailyRatePct ?? 0.75, 2)}%`,
-              sub: `≈ ${fmt(((acct?.dailyRatePct ?? 0.75) * 365) / 100, 0)}% APY`,
+              value: `${(acct?.dailyRatePct ?? 0.75).toFixed(2)}%`,
+              sub: `≈ ${((acct?.dailyRatePct ?? 0.75) * 365 / 100).toFixed(0)}% APY`,
             },
           ].map(s => (
             <div key={s.label} className="rounded-2xl border border-border/40 bg-card/60 backdrop-blur p-4">
@@ -450,7 +428,7 @@ export default function AutoInvest() {
           ))}
         </div>
 
-        {/* ── Main tabs ── */}
+        {/* ── Main Tabs ── */}
         <Tabs defaultValue="live">
           <TabsList className="bg-white/5 border border-white/10 p-1 gap-1">
             <TabsTrigger value="live" className="data-[state=active]:bg-amber-500 data-[state=active]:text-black font-medium text-sm gap-1.5">
@@ -474,17 +452,16 @@ export default function AutoInvest() {
                   <Badge className="text-[9px] bg-emerald-500/15 text-emerald-400 border-emerald-500/30">{trades.length} trades</Badge>
                 </div>
                 <div className="flex items-center gap-2 text-[11px] text-muted-foreground">
-                  <Clock className="w-3.5 h-3.5" />
-                  Updates every 3 min
+                  <Clock className="w-3.5 h-3.5" /> Updates every 3 min
                 </div>
               </div>
 
-              {/* Column headers */}
+              {/* Headers */}
               <div className="flex items-center gap-3 px-4 py-2 border-b border-border/20 bg-white/2">
-                <div className="w-[130px] shrink-0 text-[10px] text-muted-foreground font-medium">PAIR / STRATEGY</div>
-                <div className="w-14 shrink-0 text-[10px] text-muted-foreground font-medium">SIDE</div>
-                <div className="flex-1 text-[10px] text-muted-foreground font-medium">VOLUME</div>
-                <div className="text-[10px] text-muted-foreground font-medium">P&L</div>
+                <div className="w-[130px] shrink-0 text-[10px] text-muted-foreground font-medium">PAIR / SIDE</div>
+                <div className="w-14 shrink-0" />
+                <div className="flex-1 hidden sm:block text-[10px] text-muted-foreground font-medium">STRATEGY</div>
+                <div className="text-[10px] text-muted-foreground font-medium">P&L (INR)</div>
                 <div className="w-[55px] text-right text-[10px] text-muted-foreground font-medium">TIME</div>
               </div>
 
@@ -493,27 +470,26 @@ export default function AutoInvest() {
                   {hasBalance ? (
                     <>
                       <Bot className="w-10 h-10 text-amber-400/50 mb-3" />
-                      <div className="text-sm text-muted-foreground">AI is warming up…</div>
-                      <div className="text-xs text-muted-foreground mt-1">First trade will appear within 3 minutes</div>
+                      <div className="text-sm text-muted-foreground">AI warming up… first trade in ~3 min</div>
                     </>
                   ) : (
                     <>
                       <AlertCircle className="w-10 h-10 text-amber-400/50 mb-3" />
-                      <div className="text-sm font-semibold text-white mb-1">No investment yet</div>
-                      <div className="text-xs text-muted-foreground mb-4">Deposit at least $100 USDT to start auto investing</div>
+                      <div className="text-sm font-semibold text-white mb-1">Deposit to start</div>
+                      <div className="text-xs text-muted-foreground mb-4">Min ₹{MIN_DEPOSIT.toLocaleString("en-IN")} from your INR wallet</div>
                       <Button
                         size="sm"
                         className="bg-amber-500 hover:bg-amber-600 text-black font-bold gap-1.5"
                         onClick={() => setFundsMode("deposit")}
                       >
-                        <Plus className="w-3.5 h-3.5" /> Deposit Now
+                        <Plus className="w-3.5 h-3.5" /> Deposit ₹
                       </Button>
                     </>
                   )}
                 </div>
               ) : (
                 <div className="max-h-[480px] overflow-y-auto">
-                  {trades.map((t, i) => <TradeRow key={t.id} trade={t} isNew={i === 0} />)}
+                  {trades.map(t => <TradeRow key={t.id} trade={t} />)}
                 </div>
               )}
             </div>
@@ -521,10 +497,10 @@ export default function AutoInvest() {
 
           {/* ── ANALYTICS ── */}
           <TabsContent value="analytics" className="mt-4 space-y-4">
-            {/* Cumulative P&L chart */}
+            {/* Cumulative P&L */}
             <div className="rounded-2xl border border-border/40 bg-card/60 backdrop-blur p-5">
               <div className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-                <TrendingUp className="w-4 h-4 text-emerald-400" /> Cumulative Earnings
+                <TrendingUp className="w-4 h-4 text-emerald-400" /> Cumulative Earnings (₹)
               </div>
               {earningsChart.length > 2 ? (
                 <ResponsiveContainer width="100%" height={180}>
@@ -537,10 +513,10 @@ export default function AutoInvest() {
                     </defs>
                     <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" />
                     <XAxis dataKey="time" tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false} tickFormatter={v => "$" + fmt(v)} />
+                    <YAxis tick={{ fill: "#64748b", fontSize: 9 }} axisLine={false} tickLine={false} tickFormatter={v => "₹" + v.toLocaleString("en-IN")} />
                     <Tooltip
                       contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
-                      formatter={(v: any) => ["$" + fmt(v), "Cumulative"]}
+                      formatter={(v: any) => ["₹" + Number(v).toLocaleString("en-IN", { minimumFractionDigits: 2 }), "Earnings"]}
                     />
                     <Area type="monotone" dataKey="cumPnl" stroke="#10b981" strokeWidth={2} fill="url(#pnlGrad)" dot={false} />
                   </AreaChart>
@@ -552,20 +528,20 @@ export default function AutoInvest() {
               )}
             </div>
 
-            {/* Per-pair P&L bars */}
+            {/* Per-pair bar */}
             <div className="rounded-2xl border border-border/40 bg-card/60 backdrop-blur p-5">
               <div className="text-sm font-semibold text-white mb-4 flex items-center gap-2">
-                <BarChart2 className="w-4 h-4 text-amber-400" /> P&L by Pair
+                <BarChart2 className="w-4 h-4 text-amber-400" /> P&L by Pair (₹)
               </div>
               {pairPnl.length > 0 ? (
                 <ResponsiveContainer width="100%" height={160}>
                   <BarChart data={pairPnl} barSize={24}>
                     <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" />
                     <XAxis dataKey="pair" tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} />
-                    <YAxis tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={v => "$" + fmt(v, 2)} />
+                    <YAxis tick={{ fill: "#64748b", fontSize: 10 }} axisLine={false} tickLine={false} tickFormatter={v => "₹" + Math.round(v)} />
                     <Tooltip
                       contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
-                      formatter={(v: any) => ["$" + fmt(v), "P&L"]}
+                      formatter={(v: any) => [inrFmt(Number(v), 2), "P&L"]}
                     />
                     <Bar dataKey="pnl" radius={[4, 4, 0, 0]}>
                       {pairPnl.map((entry, i) => (
@@ -582,9 +558,9 @@ export default function AutoInvest() {
             {/* Stats grid */}
             <div className="grid grid-cols-2 md:grid-cols-3 gap-4">
               {[
-                { label: "Total Deposited", value: `$${fmt(acct?.totalDeposited ?? 0)}` },
-                { label: "Total Withdrawn", value: `$${fmt(acct?.totalWithdrawn ?? 0)}` },
-                { label: "Total Earned",    value: `$${fmt(summary?.totalEarned ?? 0)}`, color: "#10b981" },
+                { label: "Total Deposited", value: inrFmt(acct?.totalDeposited ?? 0) },
+                { label: "Total Withdrawn", value: inrFmt(acct?.totalWithdrawn ?? 0) },
+                { label: "Total Earned",    value: inrFmt(summary?.totalEarned ?? 0), color: "#10b981" },
                 { label: "All-time Trades", value: trades.length.toString() },
                 { label: "Win Trades",      value: trades.filter(t => t.isWin).length.toString(), color: "#10b981" },
                 { label: "Loss Trades",     value: trades.filter(t => !t.isWin).length.toString(), color: "#f43f5e" },
@@ -600,51 +576,56 @@ export default function AutoInvest() {
           {/* ── SETTINGS ── */}
           <TabsContent value="settings" className="mt-4">
             <div className="rounded-2xl border border-border/40 bg-card/60 backdrop-blur p-5 space-y-6">
-              <div className="text-sm font-semibold text-white mb-2">Profit Mode</div>
+              <div className="text-sm font-semibold text-white">Profit Mode</div>
 
-              {/* Reinvest toggle */}
-              <div className="space-y-4">
-                <div
-                  onClick={() => acct?.reinvestMode !== "reinvest" && reinvestMut.mutate("reinvest")}
-                  className={`flex items-center justify-between rounded-xl border p-4 cursor-pointer transition-all ${acct?.reinvestMode === "reinvest" ? "border-amber-500/50 bg-amber-500/10" : "border-border/40 hover:border-border/60"}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-amber-500/15 flex items-center justify-center">
-                      <RefreshCw className="w-4 h-4 text-amber-400" />
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-white flex items-center gap-2">
-                        Reinvest (Compound)
-                        {acct?.reinvestMode === "reinvest" && <CheckCircle2 className="w-4 h-4 text-amber-400" />}
+              <div className="space-y-3">
+                {[
+                  {
+                    key: "reinvest",
+                    icon: <RefreshCw className="w-4 h-4 text-amber-400" />,
+                    bg:  "bg-amber-500/15",
+                    activeBorder: "border-amber-500/50 bg-amber-500/10",
+                    title: "Reinvest (Compound)",
+                    desc:  "Profits stay in your investment wallet and compound automatically",
+                    check: "text-amber-400",
+                  },
+                  {
+                    key: "inr",
+                    icon: <span className="text-emerald-400 font-black text-sm">₹</span>,
+                    bg:  "bg-emerald-500/15",
+                    activeBorder: "border-emerald-500/50 bg-emerald-500/10",
+                    title: "Credit to INR Wallet",
+                    desc:  "Each profit is credited directly to your INR wallet in real-time",
+                    check: "text-emerald-400",
+                  },
+                ].map(opt => (
+                  <div
+                    key={opt.key}
+                    onClick={() => acct?.reinvestMode !== opt.key && reinvestMut.mutate(opt.key)}
+                    className={`flex items-center justify-between rounded-xl border p-4 cursor-pointer transition-all ${acct?.reinvestMode === opt.key ? opt.activeBorder : "border-border/40 hover:border-border/60"}`}
+                  >
+                    <div className="flex items-center gap-3">
+                      <div className={`w-9 h-9 rounded-xl ${opt.bg} flex items-center justify-center`}>
+                        {opt.icon}
                       </div>
-                      <div className="text-[11px] text-muted-foreground">Profits stay in your investment wallet and compound daily</div>
+                      <div>
+                        <div className={`text-sm font-semibold text-white flex items-center gap-2`}>
+                          {opt.title}
+                          {acct?.reinvestMode === opt.key && (
+                            <CheckCircle2 className={`w-4 h-4 ${opt.check}`} />
+                          )}
+                        </div>
+                        <div className="text-[11px] text-muted-foreground">{opt.desc}</div>
+                      </div>
                     </div>
                   </div>
-                </div>
-
-                <div
-                  onClick={() => acct?.reinvestMode !== "inr" && reinvestMut.mutate("inr")}
-                  className={`flex items-center justify-between rounded-xl border p-4 cursor-pointer transition-all ${acct?.reinvestMode === "inr" ? "border-emerald-500/50 bg-emerald-500/10" : "border-border/40 hover:border-border/60"}`}
-                >
-                  <div className="flex items-center gap-3">
-                    <div className="w-9 h-9 rounded-xl bg-emerald-500/15 flex items-center justify-center">
-                      <span className="text-emerald-400 font-black text-sm">₹</span>
-                    </div>
-                    <div>
-                      <div className="text-sm font-semibold text-white flex items-center gap-2">
-                        Credit to INR Wallet
-                        {acct?.reinvestMode === "inr" && <CheckCircle2 className="w-4 h-4 text-emerald-400" />}
-                      </div>
-                      <div className="text-[11px] text-muted-foreground">Each profit is converted and credited to your INR wallet in real-time</div>
-                    </div>
-                  </div>
-                </div>
+                ))}
 
                 <div className="flex items-start gap-2 p-3 rounded-xl bg-blue-500/5 border border-blue-500/20">
                   <Info className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
                   <div className="text-[11px] text-muted-foreground">
-                    <span className="text-blue-400 font-semibold">Reinvest</span> grows your balance faster (compound effect).
-                    <span className="text-emerald-400 font-semibold"> INR mode</span> credits every profit to your spendable INR wallet instantly — useful if you want regular income.
+                    <span className="text-amber-400 font-semibold">Reinvest</span> grows your balance faster via compounding.
+                    {" "}<span className="text-emerald-400 font-semibold">INR Wallet</span> sends every profit directly to your spendable INR balance.
                   </div>
                 </div>
               </div>
@@ -661,7 +642,7 @@ export default function AutoInvest() {
                         AI Engine: <span className={isActive ? "text-emerald-400" : "text-amber-400"}>{isActive ? "Running" : "Paused"}</span>
                       </div>
                       <div className="text-[11px] text-muted-foreground">
-                        {hasBalance ? "AI trades every 1–10 minutes" : "Deposit ≥$100 USDT to activate"}
+                        {hasBalance ? "Trades every 1–10 minutes" : `Deposit min ₹${MIN_DEPOSIT.toLocaleString("en-IN")} to activate`}
                       </div>
                     </div>
                   </div>

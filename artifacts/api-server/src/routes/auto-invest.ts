@@ -1,12 +1,12 @@
 /**
- * Auto-Invest wallet API
+ * Auto-Invest wallet API  —  INR-only
  *
- * GET  /auto-invest/account          — get account status + stats
- * POST /auto-invest/deposit          — deposit USDT (min 100)
- * POST /auto-invest/withdraw         — withdraw USDT to spot
- * PATCH /auto-invest/settings        — change reinvest_mode, pause/resume
- * GET  /auto-invest/trades           — recent AI trades
- * GET  /auto-invest/summary          — daily P&L summary
+ * GET  /auto-invest/account          — account status (balance in INR)
+ * POST /auto-invest/deposit          — deposit from INR wallet (min ₹5,000)
+ * POST /auto-invest/withdraw         — withdraw back to INR wallet
+ * PATCH /auto-invest/settings        — reinvest_mode / pause / resume
+ * GET  /auto-invest/trades           — recent AI trades (pnlUsdt + inrRate for display)
+ * GET  /auto-invest/summary          — 24h P&L in INR
  */
 
 import { Router, type IRouter } from "express";
@@ -20,13 +20,14 @@ import {
 } from "@workspace/db";
 import { eq, and, desc, sql, gte } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
+import { getInrRate } from "../lib/price-service";
 
 const router: IRouter = Router();
 
-const MIN_DEPOSIT = 100;
+const MIN_DEPOSIT_INR = 5_000; // ₹5,000 minimum
 
-async function getUsdtCoin() {
-  const [c] = await db.select().from(coinsTable).where(eq(coinsTable.symbol, "USDT")).limit(1);
+async function getInrCoin() {
+  const [c] = await db.select().from(coinsTable).where(eq(coinsTable.symbol, "INR")).limit(1);
   return c ?? null;
 }
 
@@ -34,7 +35,6 @@ async function getOrCreateAccount(userId: number) {
   const [acct] = await db.select().from(autoInvestAccountsTable)
     .where(eq(autoInvestAccountsTable.userId, userId)).limit(1);
   if (acct) return acct;
-
   const rate = (0.5 + Math.random() * 0.5).toFixed(4);
   const [created] = await db.insert(autoInvestAccountsTable)
     .values({ userId, dailyRatePct: rate }).returning();
@@ -43,28 +43,31 @@ async function getOrCreateAccount(userId: number) {
 
 /* ── GET /auto-invest/account ────────────────────────────────────────────── */
 router.get("/auto-invest/account", requireAuth, async (req: any, res): Promise<void> => {
-  const userId = req.user.id;
-  const acct   = await getOrCreateAccount(userId);
-  const usdt   = await getUsdtCoin();
+  const userId  = req.user.id;
+  const acct    = await getOrCreateAccount(userId);
+  const inrCoin = await getInrCoin();
+  const inrRate = getInrRate() || 84;
 
-  let spotBalance = 0;
-  if (usdt) {
+  let inrWalletBalance = 0;
+  if (inrCoin) {
     const [w] = await db.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, usdt.id), eq(walletsTable.walletType, "spot"))).limit(1);
-    spotBalance = parseFloat(w?.balance ?? "0");
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
+      .limit(1);
+    inrWalletBalance = parseFloat(w?.balance ?? "0");
   }
 
   res.json({
     id:             acct.id,
-    balance:        parseFloat(acct.balance),
-    totalDeposited: parseFloat(acct.totalDeposited),
-    totalWithdrawn: parseFloat(acct.totalWithdrawn),
-    totalEarned:    parseFloat(acct.totalEarned),
+    balance:        parseFloat(acct.balance),          // stored in INR
+    totalDeposited: parseFloat(acct.totalDeposited),   // INR
+    totalWithdrawn: parseFloat(acct.totalWithdrawn),   // INR
+    totalEarned:    parseFloat(acct.totalEarned),      // INR
     dailyRatePct:   parseFloat(acct.dailyRatePct),
     status:         acct.status,
     reinvestMode:   acct.reinvestMode,
     createdAt:      acct.createdAt instanceof Date ? acct.createdAt.toISOString() : acct.createdAt,
-    spotBalance,
+    inrWalletBalance,   // user's INR wallet balance
+    inrRate,            // for converting trade pnlUsdt → INR in UI
   });
 });
 
@@ -73,41 +76,41 @@ router.post("/auto-invest/deposit", requireAuth, async (req: any, res): Promise<
   const userId = req.user.id;
   const amount = parseFloat(req.body?.amount);
 
-  if (!amount || amount < MIN_DEPOSIT) {
-    res.status(400).json({ error: `Minimum deposit is ${MIN_DEPOSIT} USDT` }); return;
+  if (!amount || amount < MIN_DEPOSIT_INR) {
+    res.status(400).json({ error: `Minimum deposit is ₹${MIN_DEPOSIT_INR.toLocaleString("en-IN")}` }); return;
   }
 
-  const usdt = await getUsdtCoin();
-  if (!usdt) { res.status(500).json({ error: "USDT coin not found" }); return; }
+  const inrCoin = await getInrCoin();
+  if (!inrCoin) { res.status(500).json({ error: "INR coin not found" }); return; }
 
   await db.transaction(async tx => {
     const [wallet] = await tx.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, usdt.id), eq(walletsTable.walletType, "spot")))
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
       .limit(1);
 
     if (!wallet || parseFloat(wallet.balance) < amount) {
-      const e: any = new Error(`Insufficient USDT balance`); e.code = 400; throw e;
+      const e: any = new Error("Insufficient INR balance"); e.code = 400; throw e;
     }
 
     const balBefore = wallet.balance;
-    const balAfter  = (parseFloat(balBefore) - amount).toFixed(8);
+    const balAfter  = (parseFloat(balBefore) - amount).toFixed(4);
 
     await tx.update(walletsTable)
       .set({ balance: balAfter, updatedAt: new Date() })
       .where(eq(walletsTable.id, wallet.id));
 
     await tx.insert(walletLedgerTable).values({
-      userId, coinId: usdt.id, walletType: "spot",
+      userId, coinId: inrCoin.id, walletType: "spot",
       type: "transfer_out", amount: String(-amount),
       balanceBefore: balBefore, balanceAfter: balAfter,
       refId: `auto_invest_deposit_${userId}_${Date.now()}`,
-      note: `Auto-invest deposit: ${amount} USDT`,
+      note: `Auto-invest deposit: ₹${amount.toFixed(2)}`,
     });
 
     const acct = await getOrCreateAccount(userId);
     await tx.update(autoInvestAccountsTable).set({
-      balance:        sql`${autoInvestAccountsTable.balance} + ${amount.toFixed(8)}`,
-      totalDeposited: sql`${autoInvestAccountsTable.totalDeposited} + ${amount.toFixed(8)}`,
+      balance:        sql`${autoInvestAccountsTable.balance} + ${amount.toFixed(4)}`,
+      totalDeposited: sql`${autoInvestAccountsTable.totalDeposited} + ${amount.toFixed(4)}`,
       status:         "active",
       updatedAt:      new Date(),
     }).where(eq(autoInvestAccountsTable.id, acct.id));
@@ -126,46 +129,48 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
     res.status(400).json({ error: "Invalid withdrawal amount" }); return;
   }
 
-  const usdt = await getUsdtCoin();
-  if (!usdt) { res.status(500).json({ error: "USDT coin not found" }); return; }
+  const inrCoin = await getInrCoin();
+  if (!inrCoin) { res.status(500).json({ error: "INR coin not found" }); return; }
 
   const [acct] = await db.select().from(autoInvestAccountsTable)
     .where(eq(autoInvestAccountsTable.userId, userId)).limit(1);
 
   if (!acct) { res.status(404).json({ error: "Auto-invest account not found" }); return; }
-  if (parseFloat(acct.balance) < amount) {
-    res.status(400).json({ error: `Insufficient auto-invest balance` }); return;
+
+  const currentBal = parseFloat(acct.balance);
+  if (currentBal < amount) {
+    res.status(400).json({ error: "Insufficient auto-invest balance" }); return;
   }
 
-  const remaining = parseFloat(acct.balance) - amount;
+  const remaining = currentBal - amount;
 
   await db.transaction(async tx => {
     await tx.update(autoInvestAccountsTable).set({
-      balance:        String(remaining.toFixed(8)),
-      totalWithdrawn: sql`${autoInvestAccountsTable.totalWithdrawn} + ${amount.toFixed(8)}`,
-      status:         remaining < MIN_DEPOSIT ? "paused" : acct.status,
+      balance:        String(remaining.toFixed(4)),
+      totalWithdrawn: sql`${autoInvestAccountsTable.totalWithdrawn} + ${amount.toFixed(4)}`,
+      status:         remaining < MIN_DEPOSIT_INR ? "paused" : acct.status,
       updatedAt:      new Date(),
     }).where(eq(autoInvestAccountsTable.id, acct.id));
 
     const [wallet] = await tx.select().from(walletsTable)
-      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, usdt.id), eq(walletsTable.walletType, "spot")))
+      .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, inrCoin.id), eq(walletsTable.walletType, "spot")))
       .limit(1);
 
     const balBefore = wallet?.balance ?? "0";
-    const balAfter  = (parseFloat(balBefore) + amount).toFixed(8);
+    const balAfter  = (parseFloat(balBefore) + amount).toFixed(4);
 
     if (wallet) {
       await tx.update(walletsTable).set({ balance: balAfter, updatedAt: new Date() }).where(eq(walletsTable.id, wallet.id));
     } else {
-      await tx.insert(walletsTable).values({ userId, coinId: usdt.id, walletType: "spot", balance: balAfter, locked: "0" });
+      await tx.insert(walletsTable).values({ userId, coinId: inrCoin.id, walletType: "spot", balance: balAfter, locked: "0" });
     }
 
     await tx.insert(walletLedgerTable).values({
-      userId, coinId: usdt.id, walletType: "spot",
+      userId, coinId: inrCoin.id, walletType: "spot",
       type: "transfer_in", amount: String(amount),
       balanceBefore: balBefore, balanceAfter: balAfter,
       refId: `auto_invest_withdrawal_${userId}_${Date.now()}`,
-      note: `Auto-invest withdrawal: ${amount} USDT`,
+      note: `Auto-invest withdrawal: ₹${amount.toFixed(2)}`,
     });
   });
 
@@ -194,8 +199,9 @@ router.patch("/auto-invest/settings", requireAuth, async (req: any, res): Promis
 
 /* ── GET /auto-invest/trades ─────────────────────────────────────────────── */
 router.get("/auto-invest/trades", requireAuth, async (req: any, res): Promise<void> => {
-  const userId = req.user.id;
-  const limit  = Math.min(parseInt(String(req.query.limit ?? "50"), 10), 200);
+  const userId  = req.user.id;
+  const limit   = Math.min(parseInt(String(req.query.limit ?? "50"), 10), 200);
+  const inrRate = getInrRate() || 84;
 
   const trades = await db.select().from(autoInvestTradesTable)
     .where(eq(autoInvestTradesTable.userId, userId))
@@ -211,6 +217,7 @@ router.get("/auto-invest/trades", requireAuth, async (req: any, res): Promise<vo
     exitPrice:  parseFloat(t.exitPrice),
     amountUsdt: parseFloat(t.amountUsdt),
     pnlUsdt:    parseFloat(t.pnlUsdt),
+    pnlInr:     parseFloat(t.pnlUsdt) * inrRate,
     pnlPct:     parseFloat(t.pnlPct),
     isWin:      t.isWin,
     openedAt:   t.openedAt instanceof Date ? t.openedAt.toISOString() : t.openedAt,
@@ -222,30 +229,28 @@ router.get("/auto-invest/trades", requireAuth, async (req: any, res): Promise<vo
 router.get("/auto-invest/summary", requireAuth, async (req: any, res): Promise<void> => {
   const userId  = req.user.id;
   const since24 = new Date(Date.now() - 24 * 60 * 60 * 1000);
+  const inrRate = getInrRate() || 84;
 
   const [acct] = await db.select().from(autoInvestAccountsTable)
     .where(eq(autoInvestAccountsTable.userId, userId)).limit(1);
 
   const recent = await db.select().from(autoInvestTradesTable)
-    .where(and(
-      eq(autoInvestTradesTable.userId, userId),
-      gte(autoInvestTradesTable.closedAt, since24),
-    ));
+    .where(and(eq(autoInvestTradesTable.userId, userId), gte(autoInvestTradesTable.closedAt, since24)));
 
-  const wins   = recent.filter(t => t.isWin).length;
-  const losses = recent.filter(t => !t.isWin).length;
-  const pnl24h = recent.reduce((s, t) => s + parseFloat(t.pnlUsdt), 0);
+  const wins    = recent.filter(t => t.isWin).length;
+  const pnl24h  = recent.reduce((s, t) => s + parseFloat(t.pnlUsdt) * inrRate, 0); // in INR
 
   res.json({
-    totalEarned:    parseFloat(acct?.totalEarned ?? "0"),
-    balance:        parseFloat(acct?.balance ?? "0"),
+    totalEarned:  parseFloat(acct?.totalEarned ?? "0"),   // INR
+    balance:      parseFloat(acct?.balance ?? "0"),        // INR
     pnl24h,
-    trades24h:      recent.length,
-    wins24h:        wins,
-    losses24h:      losses,
-    winRate24h:     recent.length > 0 ? (wins / recent.length) * 100 : 0,
-    dailyRatePct:   parseFloat(acct?.dailyRatePct ?? "0.75"),
-    reinvestMode:   acct?.reinvestMode ?? "reinvest",
+    trades24h:    recent.length,
+    wins24h:      wins,
+    losses24h:    recent.length - wins,
+    winRate24h:   recent.length > 0 ? (wins / recent.length) * 100 : 0,
+    dailyRatePct: parseFloat(acct?.dailyRatePct ?? "0.75"),
+    reinvestMode: acct?.reinvestMode ?? "reinvest",
+    inrRate,
   });
 });
 
