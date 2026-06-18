@@ -584,8 +584,41 @@ export default function Futures() {
         qty: pos.qty,   // partial-close qty from the slider
       }),
     }),
-    onSuccess: () => {
-      toast.success("Position closed at market");
+    onSuccess: (data: any) => {
+      const c = data?._close;
+      if (c) {
+        const isProfit = c.net >= 0;
+        const quote    = c.quote ?? "USDT";
+        const px       = Number(c.price);
+        const pxDec    = px > 10000 ? 2 : px > 1 ? 4 : 6;
+        const pnlStr   = `${c.pnl >= 0 ? "+" : ""}${Number(c.pnl).toFixed(4)}`;
+        const feeStr   = Number(c.fee).toFixed(4);
+        const netStr   = `${c.net >= 0 ? "+" : ""}${Number(c.net).toFixed(4)}`;
+        const sideLabel = String(c.side || "").toUpperCase();
+        toast(
+          <div className="text-[11px] space-y-1 min-w-[220px]">
+            <div className="flex items-center gap-2 font-semibold text-xs mb-1">
+              <span>{c.symbol}</span>
+              <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${sideLabel === "LONG" ? "bg-emerald-500/20 text-emerald-400" : "bg-red-500/20 text-red-400"}`}>{sideLabel}</span>
+              <span className="text-muted-foreground font-normal">Closed</span>
+            </div>
+            <div className="grid grid-cols-2 gap-x-4 gap-y-0.5 text-muted-foreground">
+              <span>Qty</span>       <span className="text-foreground font-mono">{Number(c.qty).toFixed(4)}</span>
+              <span>Close Price</span><span className="text-foreground font-mono">{px.toFixed(pxDec)}</span>
+              <span>Realized PnL</span><span className={`font-mono font-bold ${c.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>{pnlStr} {quote}</span>
+              <span>Fee</span>       <span className="font-mono text-amber-400">−{feeStr} {quote}</span>
+              <span className="font-semibold text-foreground">Net</span>
+              <span className={`font-mono font-bold ${isProfit ? "text-emerald-400" : "text-red-400"}`}>{netStr} {quote}</span>
+            </div>
+          </div>,
+          {
+            duration: 8000,
+            icon: isProfit ? "✅" : "🔴",
+          }
+        );
+      } else {
+        toast.success("Position closed at market");
+      }
       qc.invalidateQueries({ queryKey: ["futures"] });
       qc.invalidateQueries({ queryKey: ["wallet"] });
     },
@@ -594,8 +627,13 @@ export default function Futures() {
 
   const closeLimitMutation = useMutation({
     mutationFn: (data: any) => post("/futures/order", data),
-    onSuccess: () => {
-      toast.success("Limit close order placed");
+    onSuccess: (_data: any, vars: any) => {
+      const qty = Number(vars.amount ?? 0);
+      const px  = Number(vars.price ?? 0);
+      const side = String(vars.side || "").toUpperCase();
+      toast.success(
+        `Limit close placed — ${side} ${qty > 0 ? qty.toFixed(4) : ""} @ ${px > 0 ? px.toFixed(px > 10000 ? 2 : 4) : "?"}`
+      );
       qc.invalidateQueries({ queryKey: ["futures"] });
     },
     onError: (err: any) => toast.error(err?.message || "Limit close failed"),

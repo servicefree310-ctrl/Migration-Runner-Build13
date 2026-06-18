@@ -1067,6 +1067,12 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
     match = { trades: [], status: "OPEN" };
   }
 
+  // Track realized PnL before close so we can compute the per-close delta.
+  const pnlBefore = Number(pos.realizedPnl ?? 0);
+
+  // Summary populated by whichever close path runs.
+  let closeSummary: { qty: number; price: number; pnl: number; fee: number } | null = null;
+
   if (Array.isArray(match?.trades) && match.trades.length > 0) {
     const closedOrder = await applyFills(orderRow, match, pair);
     // Broadcast close fills to market WS.
@@ -1079,9 +1085,7 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
         ts:    Date.now(),
       }).catch(() => null);
     }
-    // 5-level futures trading-fee referral commission on close (fire-and-forget)
-    // sourceRefId "fut_close:{orderId}" — exactly-once per close order.
-    // INR-quoted pairs: convert fee to USDT for consistent commission currency.
+    // 5-level futures trading-fee referral commission on close (fire-and-forget).
     const closeFeeAmt = parseFloat(closedOrder?.fee ?? "0");
     if (closeFeeAmt > 0) {
       (async () => {
@@ -1099,6 +1103,12 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
         return creditTradingFeeReferralChain(u.id, closeFeeAmt, pair.quoteCoinId, "futures_fee", `fut_close:${orderRow.id}`);
       })().catch(() => null);
     }
+    closeSummary = {
+      qty:   Number(closedOrder?.filledQty ?? qty),
+      price: Number(closedOrder?.avgFillPrice ?? refPrice),
+      pnl:   NaN,   // computed after re-read below
+      fee:   closeFeeAmt,
+    };
   } else {
     // No counterparty in the order book — force-close at mark price directly.
     // Mirrors applyFillToPosition's reduce/close path so wallets stay consistent.
@@ -1113,14 +1123,11 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
     const fee = qty * refPrice * takerRate;
 
     await db.transaction(async (tx) => {
-      // Return the close-order pre-lock (didn't match, so nothing was at risk).
       if (actualLocked > 0) await releaseMargin(tx, u.id, pair.quoteCoinId, actualLocked);
-      // Mark the resting order as filled at mark price.
       await tx.update(futuresOrdersTable).set({
         status: "FILLED", filledQty: String(qty),
         avgFillPrice: String(refPrice), fee: String(fee), updatedAt: new Date(),
       }).where(eq(futuresOrdersTable.id, orderRow.id));
-      // Update the position: partial reduce or full close.
       if (remainingQty < 1e-12) {
         await tx.update(futuresPositionsTable).set({
           qty: "0", marginAmount: "0",
@@ -1139,15 +1146,35 @@ r.delete("/futures/position", bicryptoAuth, async (req: any, res: Response): Pro
           realizedPnl: sql`${futuresPositionsTable.realizedPnl} + ${pnl}`,
         }).where(eq(futuresPositionsTable.id, pos.id));
       }
-      // Release the position's proportional margin and settle PnL.
       if (releasedMargin > 0) await releaseMargin(tx, u.id, pair.quoteCoinId, releasedMargin);
       await applyPnl(tx, u.id, pair.quoteCoinId, pnl, fee);
     });
+    closeSummary = { qty, price: refPrice, pnl, fee };
   }
 
   // Re-read the (now updated) position to return current state to the client.
   const [after] = await db.select().from(futuresPositionsTable).where(eq(futuresPositionsTable.id, pos.id)).limit(1);
-  res.json(positionToFlutter(after ?? pos, pair, pair.lastPrice || Number((after ?? pos).markPrice)));
+
+  // Resolve PnL delta for the matching-engine path (applyFills updates realizedPnl in DB).
+  if (closeSummary && isNaN(closeSummary.pnl)) {
+    closeSummary.pnl = Number((after ?? pos).realizedPnl ?? 0) - pnlBefore;
+  }
+
+  const quote = pair.quoteSymbol;
+  const sym   = `${pair.baseSymbol}/${quote}`;
+  res.json({
+    ...positionToFlutter(after ?? pos, pair, pair.lastPrice || Number((after ?? pos).markPrice)),
+    _close: closeSummary ? {
+      symbol:   sym,
+      side:     pos.side,           // "long" | "short" — what was closed
+      qty:      closeSummary.qty,
+      price:    closeSummary.price,
+      pnl:      closeSummary.pnl,
+      fee:      closeSummary.fee,
+      net:      closeSummary.pnl - closeSummary.fee,
+      quote,
+    } : null,
+  });
 });
 
 // ── PUT/POST /futures/leverage ────────────────────────────────────────
