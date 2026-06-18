@@ -1023,7 +1023,7 @@ export default function Futures() {
               </button>
             ))}
           </div>
-          <div className={`h-[36vh] sm:h-[44vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[65vh]" : ""}`}>
+          <div className={`h-[36vh] sm:h-[42vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[58vh]" : "lg:max-h-[52vh]"}`}>
             {chartView === "price"
               ? <PriceChart symbol={symbol} mode="futures" openOrders={openOrderRows} myTrades={myFills} />
               : <DepthChart bids={orderbook.bids} asks={orderbook.asks} />
