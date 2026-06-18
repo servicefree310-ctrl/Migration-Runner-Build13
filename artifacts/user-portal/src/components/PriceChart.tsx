@@ -36,7 +36,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { get } from "@/lib/api";
-import { useOhlcv, type Candle } from "@/lib/marketSocket";
+import { useOhlcv, useRecentTrades, type Candle } from "@/lib/marketSocket";
 import { rsi, macd, bollinger, ema as calcEma, vwap as calcVwap, stochastic } from "@/lib/indicators";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { toast } from "sonner";
@@ -225,7 +225,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const [refreshKey, setRefreshKey]     = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
 
-  const liveCandles = useOhlcv(symbol, interval);
+  const liveCandles  = useOhlcv(symbol, interval);
+  const liveTrades   = useRecentTrades(symbol, 5);  // for price line — actual trades only
   const quote = useMemo(() => symbol.split("/")[1] || "USDT", [symbol]);
   const base  = useMemo(() => symbol.split("/")[0] || symbol,  [symbol]);
 
@@ -767,15 +768,13 @@ export function PriceChart({ symbol }: { symbol: string }) {
           candlesRef.current.push(c);
           if (candlesRef.current.length > 1000) candlesRef.current = candlesRef.current.slice(-800);
         }
-        // Update main series
+        // Update main series (price line is NOT updated here — driven by actual trades only)
         if (kind === "heikinashi") {
           const ha = computeHA(candlesRef.current);
           const haLast = ha[ha.length - 1];
           if (haLast) mainSeriesRef.current!.update({ time: haLast.time as Time, open: haLast.open, high: haLast.high, low: haLast.low, close: haLast.close } as any);
-          if (haLast) ensurePriceLine(mainSeriesRef.current!, haLast.close, haLast.close >= haLast.open);
         } else {
           applyOneCandleToMain(c, kind, mainSeriesRef.current!);
-          ensurePriceLine(mainSeriesRef.current!, c.close, c.close >= c.open);
         }
         // Volume
         if (volumeSeriesRef.current) {
@@ -812,6 +811,16 @@ export function PriceChart({ symbol }: { symbol: string }) {
       try { chartRef.current?.timeScale().scrollToRealTime(); } catch { /* */ }
     }
   }, [liveCandles, seedLoaded, kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Price line — driven by actual trades only (not index/OHLCV) ──
+  useEffect(() => {
+    if (!seedLoaded || !mainSeriesRef.current || liveTrades.length === 0) return;
+    const t = liveTrades[0];
+    if (!t || !(t.price > 0)) return;
+    try {
+      ensurePriceLine(mainSeriesRef.current, t.price, t.side === "buy");
+    } catch { /* */ }
+  }, [liveTrades, seedLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Helpers (hoisted) ─────────────────────────────────────────
   function ensurePriceLine(series: ISeriesApi<SeriesType>, price: number, positive: boolean) {
