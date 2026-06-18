@@ -245,37 +245,37 @@ export function PriceChart({ symbol }: { symbol: string }) {
     if (!containerRef.current) return;
     const chart = createChart(containerRef.current, {
       layout: {
-        background:  { color: "transparent" },
-        textColor:   "#94a3b8",
-        fontFamily:  "JetBrains Mono, Menlo, monospace",
+        background:  { color: "#0d1117" },
+        textColor:   "#8b949e",
+        fontFamily:  "Inter, -apple-system, BlinkMacSystemFont, sans-serif",
         fontSize:    11,
       },
       grid: {
-        vertLines: { color: "rgba(148,163,184,0.07)" },
-        horzLines: { color: "rgba(148,163,184,0.07)" },
+        vertLines: { color: "rgba(255,255,255,0.025)" },
+        horzLines: { color: "rgba(255,255,255,0.025)" },
       },
       rightPriceScale: {
-        borderColor:  "rgba(148,163,184,0.12)",
-        scaleMargins: { top: 0.05, bottom: 0.25 },
-        autoScale:    true,   // Y-axis auto-fits to visible candles always
+        borderColor:   "rgba(255,255,255,0.06)",
+        scaleMargins:  { top: 0.06, bottom: 0.22 },
+        autoScale:     true,
       },
       timeScale: {
-        borderColor:    "rgba(148,163,184,0.12)",
+        borderColor:    "rgba(255,255,255,0.06)",
         timeVisible:    true,
         secondsVisible: false,
-        rightOffset:    8,
-        barSpacing:     8,
+        rightOffset:    12,
+        barSpacing:     9,
+        minBarSpacing:  2,
       },
       handleScale: {
         mouseWheel:  true,
         pinch:       true,
-        // allow price-axis drag but snap back to autoScale on range change
         axisPressedMouseMove: { time: true, price: true },
       },
       crosshair: {
         mode:     1,
-        vertLine: { color: "rgba(250,204,21,0.5)", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#ca8a04" },
-        horzLine: { color: "rgba(250,204,21,0.5)", width: 1, style: LineStyle.Dashed, labelBackgroundColor: "#ca8a04" },
+        vertLine: { color: "rgba(255,255,255,0.18)", width: 1, style: LineStyle.Solid, labelBackgroundColor: "#1c2433" },
+        horzLine: { color: "rgba(255,255,255,0.18)", width: 1, style: LineStyle.Solid, labelBackgroundColor: "#1c2433" },
       },
       autoSize: true,
     });
@@ -798,7 +798,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         }
         // Volume
         if (volumeSeriesRef.current) {
-          volumeSeriesRef.current.update({ time: c.time as Time, value: c.volume, color: c.close >= c.open ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)" });
+          volumeSeriesRef.current.update({ time: c.time as Time, value: c.volume, color: c.close >= c.open ? "rgba(8,153,129,0.4)" : "rgba(242,54,69,0.4)" });
         }
         // SMA tail update
         for (const def of SMA_DEFS) {
@@ -912,7 +912,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             volumeSeriesRef.current.update({
               time:  updated.time as Time,
               value: updated.volume,
-              color: updated.close >= updated.open ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)",
+              color: updated.close >= updated.open ? "rgba(8,153,129,0.4)" : "rgba(242,54,69,0.4)",
             });
           }
 
@@ -931,12 +931,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
   // ── Helpers (hoisted) ─────────────────────────────────────────
   function ensurePriceLine(series: ISeriesApi<SeriesType>, price: number, positive: boolean) {
-    const color = positive ? "#22c55e" : "#ef4444";
+    const color = positive ? "#089981" : "#f23645";
     if (priceLineRef.current) {
       try { priceLineRef.current.applyOptions({ price, color, lineColor: color, axisLabelColor: color } as any); } catch { /* */ }
     } else {
       try {
-        priceLineRef.current = series.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Dashed, axisLabelVisible: true, title: "" });
+        priceLineRef.current = series.createPriceLine({ price, color, lineWidth: 1, lineStyle: LineStyle.Solid, axisLabelVisible: true, title: "" });
       } catch { /* */ }
     }
   }
@@ -955,7 +955,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
     }
   }
   function applyVolume(candles: Candle[], v: ISeriesApi<"Histogram">) {
-    v.setData(candles.map((c) => ({ time: c.time as Time, value: c.volume, color: c.close >= c.open ? "rgba(34,197,94,0.45)" : "rgba(239,68,68,0.45)" })));
+    v.setData(candles.map((c) => ({ time: c.time as Time, value: c.volume, color: c.close >= c.open ? "rgba(8,153,129,0.4)" : "rgba(242,54,69,0.4)" })));
   }
   function applyBollinger(candles: Candle[], series: { upper: ISeriesApi<"Line">; middle: ISeriesApi<"Line">; lower: ISeriesApi<"Line"> }) {
     const bb = bollinger(candles.map((c) => ({ time: c.time, close: c.close })), 20, 2);
@@ -1050,20 +1050,20 @@ export function PriceChart({ symbol }: { symbol: string }) {
   return (
     <div
       ref={wrapperRef}
-      className="flex flex-col h-full w-full bg-background relative"
-      style={{ cursor: drawTool !== "cursor" ? "crosshair" : undefined }}
+      className="flex flex-col h-full w-full relative"
+      style={{ background: "#0d1117", cursor: drawTool !== "cursor" ? "crosshair" : undefined }}
     >
       {/* ══ TOP TOOLBAR ═══════════════════════════════════════════ */}
-      <div className="flex items-center gap-px px-1.5 sm:px-2 py-1.5 border-b border-border/70 bg-card/50 backdrop-blur-sm overflow-x-auto shrink-0">
+      <div className="flex items-center gap-px px-1.5 sm:px-2 py-1 border-b overflow-x-auto shrink-0" style={{ background: "#161b22", borderColor: "rgba(255,255,255,0.06)" }}>
 
         {/* Quick intervals */}
         <div className="flex items-center gap-px">
           {QUICK_INTERVALS.map((iv) => (
             <button key={iv} onClick={() => setInterval(iv)}
-              className={`px-2 py-1 text-[11px] rounded font-mono leading-none transition-all ${
+              className={`px-2 py-[5px] text-[11px] rounded font-mono leading-none transition-all ${
                 interval === iv
-                  ? "bg-primary/20 text-primary font-bold ring-1 ring-primary/30"
-                  : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                  ? "bg-white/10 text-white font-bold"
+                  : "text-white/40 hover:bg-white/5 hover:text-white/80"
               }`}>
               {iv}
             </button>
@@ -1073,12 +1073,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
         {/* More intervals */}
         <Popover>
           <PopoverTrigger asChild>
-            <button className={`px-2 py-1 text-[11px] rounded font-mono leading-none inline-flex items-center gap-0.5 transition-all ${
+            <button className={`px-2 py-[5px] text-[11px] rounded font-mono leading-none inline-flex items-center gap-0.5 transition-all ${
               !QUICK_INTERVALS.includes(interval as any)
-                ? "bg-primary/20 text-primary font-bold ring-1 ring-primary/30"
-                : "text-muted-foreground hover:bg-muted/50 hover:text-foreground"
+                ? "bg-white/10 text-white font-bold"
+                : "text-white/40 hover:bg-white/5 hover:text-white/80"
             }`}>
-              {!QUICK_INTERVALS.includes(interval as any) ? interval : "More"}<span className="text-[8px] opacity-60">▼</span>
+              {!QUICK_INTERVALS.includes(interval as any) ? interval : "More"}<span className="text-[8px] opacity-50">▼</span>
             </button>
           </PopoverTrigger>
           <PopoverContent align="start" className="w-44 p-2 space-y-2">
@@ -1099,7 +1099,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
           </PopoverContent>
         </Popover>
 
-        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
+        <div className="h-3.5 w-px mx-1 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
 
         {/* Chart types */}
         <div className="flex items-center gap-px">
@@ -1108,7 +1108,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             return (
               <button key={c.id} onClick={() => setKind(c.id)} title={c.label}
                 className={`p-1.5 rounded transition-all text-[10px] font-bold ${
-                  active ? "bg-primary/15 text-primary ring-1 ring-primary/25" : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
+                  active ? "bg-white/10 text-white" : "text-white/35 hover:text-white/75 hover:bg-white/5"
                 }`}>
                 {Icon ? <Icon className="h-3.5 w-3.5" /> : <span className="font-mono">{c.text}</span>}
               </button>
@@ -1116,12 +1116,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
           })}
         </div>
 
-        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
+        <div className="h-3.5 w-px mx-1 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
 
         {/* Quick indicator pills */}
         <div className="flex items-center gap-0.5">
           {([
-            { key: "volume" as const, label: "VOL",   color: "#22c55e" },
+            { key: "volume" as const, label: "VOL",   color: "#089981" },
             { key: "rsi"    as const, label: "RSI",   color: "#fb923c" },
             { key: "macd"   as const, label: "MACD",  color: "#60a5fa" },
             { key: "stoch"  as const, label: "STOCH", color: "#4ade80" },
@@ -1130,10 +1130,12 @@ export function PriceChart({ symbol }: { symbol: string }) {
             return (
               <button key={key}
                 onClick={() => setIndicators((p) => ({ ...p, [key]: !p[key] }))}
-                className={`px-1.5 py-[3px] text-[10px] rounded font-mono font-bold border transition-all ${
-                  on ? "border-transparent text-black" : "border-border/60 text-muted-foreground hover:border-muted-foreground/40 hover:text-foreground"
+                className={`px-1.5 py-[3px] text-[10px] rounded font-mono font-semibold border transition-all ${
+                  on ? "border-transparent text-black" : "text-white/30 hover:text-white/60"
                 }`}
-                style={on ? { backgroundColor: color, boxShadow: `0 0 6px ${color}60` } : {}}
+                style={on
+                  ? { backgroundColor: color, borderColor: color, boxShadow: `0 0 8px ${color}50` }
+                  : { borderColor: "rgba(255,255,255,0.1)" }}
               >
                 {label}
               </button>
@@ -1141,16 +1143,16 @@ export function PriceChart({ symbol }: { symbol: string }) {
           })}
         </div>
 
-        <div className="h-4 w-px bg-border/70 mx-1 shrink-0" />
+        <div className="h-3.5 w-px mx-1 shrink-0" style={{ background: "rgba(255,255,255,0.08)" }} />
 
         {/* Indicators popover */}
         <Popover>
           <PopoverTrigger asChild>
-            <button className="px-2 py-1 text-[11px] rounded inline-flex items-center gap-1.5 text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
+            <button className="px-2 py-[5px] text-[11px] rounded inline-flex items-center gap-1.5 text-white/35 hover:text-white/75 hover:bg-white/5 transition-all">
               <Settings2 className="h-3.5 w-3.5" />
               <span className="hidden sm:inline">Indicators</span>
               {activeIndicatorCount > 0 && (
-                <span className="text-[9px] px-1 rounded bg-primary/15 text-primary font-bold min-w-[1.1rem] text-center ring-1 ring-primary/20">
+                <span className="text-[9px] px-1 rounded font-bold min-w-[1.1rem] text-center" style={{ background: "rgba(250,204,21,0.2)", color: "#facc15" }}>
                   {activeIndicatorCount}
                 </span>
               )}
@@ -1222,14 +1224,14 @@ export function PriceChart({ symbol }: { symbol: string }) {
 
         {/* Right-side utilities */}
         <div className="ml-auto flex items-center gap-px shrink-0">
-          <button onClick={handleReset} title="Fit chart" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
+          <button onClick={handleReset} title="Fit chart" className="p-1.5 rounded text-white/30 hover:text-white/70 hover:bg-white/5 transition-all">
             <RotateCcw className="h-3.5 w-3.5" />
           </button>
-          <button onClick={handleScreenshot} title="Save chart" className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
+          <button onClick={handleScreenshot} title="Save chart" className="p-1.5 rounded text-white/30 hover:text-white/70 hover:bg-white/5 transition-all">
             <Camera className="h-3.5 w-3.5" />
           </button>
           <button onClick={handleFullscreen} title={isFullscreen ? "Exit fullscreen" : "Fullscreen"}
-            className="p-1.5 rounded text-muted-foreground hover:text-foreground hover:bg-muted/50 transition-all">
+            className="p-1.5 rounded text-white/30 hover:text-white/70 hover:bg-white/5 transition-all">
             {isFullscreen ? <Minimize2 className="h-3.5 w-3.5" /> : <Maximize2 className="h-3.5 w-3.5" />}
           </button>
         </div>
@@ -1239,7 +1241,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
       <div className="flex flex-1 min-h-0">
 
         {/* ── Drawing tools sidebar ──────────────────────────────── */}
-        <div className="flex flex-col items-center gap-0.5 px-1 py-2 border-r border-border/60 bg-card/30 shrink-0 w-9">
+        <div className="flex flex-col items-center gap-0.5 px-1 py-2 shrink-0 w-9" style={{ background: "#10161e", borderRight: "1px solid rgba(255,255,255,0.05)" }}>
           {DRAW_TOOLS.map(({ id, icon: Icon, label }) => (
             <button key={id} title={label}
               onClick={() => {
@@ -1252,8 +1254,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
               }}
               className={`w-full p-1.5 rounded transition-all flex items-center justify-center ${
                 drawTool === id
-                  ? "bg-primary/20 text-primary ring-1 ring-primary/30"
-                  : "text-muted-foreground/60 hover:text-foreground hover:bg-muted/50"
+                  ? "bg-white/10 text-white"
+                  : "text-white/25 hover:text-white/70 hover:bg-white/5"
               }`}>
               <Icon className="h-3.5 w-3.5" />
             </button>
@@ -1287,30 +1289,30 @@ export function PriceChart({ symbol }: { symbol: string }) {
         {/* ── Chart area ─────────────────────────────────────────── */}
         <div className="flex flex-1 flex-col min-w-0 relative">
 
-          {/* OHLCV info bar — sits inside chart area, top-left overlay */}
+            {/* OHLCV info bar — TradingView-style flat text overlay, no box */}
           {display && (
-            <div className="absolute left-2 right-2 sm:left-2.5 sm:right-auto top-1.5 z-10 bg-card/80 backdrop-blur-sm border border-border/60 rounded-lg px-2 py-1 sm:px-2.5 sm:py-1.5 text-[10px] sm:text-[11px] font-mono pointer-events-none shadow-xl">
-              {/* Mobile */}
-              <div className="flex items-center gap-x-2 sm:hidden">
-                <span className="font-bold text-foreground">{base}/{quote}</span>
-                {kind === "heikinashi" && <span className="text-[9px] text-amber-400 font-bold">HA</span>}
-                <span className="text-muted-foreground">O <span className="text-foreground">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground">H <span className="text-success">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground">L <span className="text-destructive">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
-                <span className={`font-bold ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
+            <div className="absolute left-2 right-2 sm:left-3 sm:right-auto top-2 z-10 pointer-events-none select-none">
+              {/* Mobile — compact single row */}
+              <div className="flex items-center gap-x-1.5 sm:hidden text-[10px] font-mono" style={{ textShadow: "0 1px 3px rgba(0,0,0,0.8)" }}>
+                <span className="font-bold text-white/90">{base}<span className="text-white/40">/</span>{quote}</span>
+                {kind === "heikinashi" && <span className="text-[8px] text-amber-400 font-bold">HA</span>}
+                <span className="text-white/40">O</span><span className="text-white/80">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span>
+                <span className="text-white/40">H</span><span className="text-[#089981]">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span>
+                <span className="text-white/40">L</span><span className="text-[#f23645]">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span>
+                <span className="text-white/40">C</span><span className={displayPct >= 0 ? "text-[#089981]" : "text-[#f23645]"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span>
+                <span className={`font-semibold ${displayPct >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
               </div>
-              {/* Desktop */}
-              <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-0.5">
-                <span className="font-semibold text-foreground/90 tracking-tight">{base}<span className="text-muted-foreground/60">/</span>{quote}</span>
-                {kind === "heikinashi" && <span className="text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/25 rounded px-1 py-0.5 font-bold">HA</span>}
-                <span className="text-muted-foreground/70">O <span className="text-foreground">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground/70">H <span className="text-success">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground/70">L <span className="text-destructive">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
-                <span className="text-muted-foreground/70">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
-                <span className={`font-bold tabular-nums ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
+              {/* Desktop — full OHLCV row */}
+              <div className="hidden sm:flex flex-wrap items-center gap-x-2.5 gap-y-0 text-[11px] font-mono leading-none" style={{ textShadow: "0 1px 4px rgba(0,0,0,0.9)" }}>
+                <span className="font-semibold text-white/85 tracking-tight mr-0.5">{base}<span className="text-white/30">/</span>{quote}</span>
+                {kind === "heikinashi" && <span className="text-[9px] text-amber-400 font-bold">HA</span>}
+                <span><span className="text-white/40">O </span><span className="text-white/75 tabular-nums">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
+                <span><span className="text-white/40">H </span><span className="text-[#089981] tabular-nums">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
+                <span><span className="text-white/40">L </span><span className="text-[#f23645] tabular-nums">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
+                <span><span className="text-white/40">C </span><span className={`tabular-nums ${displayPct >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
+                <span className={`font-semibold tabular-nums ${displayPct >= 0 ? "text-[#089981]" : "text-[#f23645]"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
                 {display.volume > 0 && (
-                  <span className="text-muted-foreground/70">V <span className="text-foreground/80">{fmtCompact(display.volume)}</span></span>
+                  <span><span className="text-white/40">V </span><span className="text-white/55 tabular-nums">{fmtCompact(display.volume)}</span></span>
                 )}
                 {/* Active MA/EMA legend */}
                 {MA_DEFS.filter((d) => indicators[d.id]).map((d) => {
@@ -1354,13 +1356,26 @@ export function PriceChart({ symbol }: { symbol: string }) {
           <div className="flex-1 min-h-[280px] relative overflow-hidden">
             <div ref={containerRef} className="absolute inset-0" />
 
+            {/* Loading skeleton — visible until chart seeds */}
+            {!seedLoaded && (
+              <div className="absolute inset-0 z-20 flex flex-col items-center justify-center gap-3 pointer-events-none" style={{ background: "#0d1117" }}>
+                <div className="flex items-end gap-1 h-20">
+                  {[40,65,45,80,55,70,35,90,60,75,50,85].map((h,i) => (
+                    <div key={i} className="w-4 rounded-sm animate-pulse" style={{ height: `${h}%`, background: i % 2 === 0 ? "rgba(8,153,129,0.25)" : "rgba(242,54,69,0.2)", animationDelay: `${i * 80}ms` }} />
+                  ))}
+                </div>
+                <div className="text-white/20 text-[11px] font-mono tracking-widest animate-pulse">Loading chart…</div>
+              </div>
+            )}
+
             {/* Floating controls — bottom-center of chart */}
-            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex flex-row gap-2">
+            <div className="absolute bottom-14 left-1/2 -translate-x-1/2 z-10 flex flex-row gap-1.5">
               {/* Refresh data */}
               <button
                 onClick={handleRefreshData}
                 title="Refresh chart data"
-                className="flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
+                className="flex items-center justify-center w-7 h-7 rounded transition-all hover:scale-110 active:scale-95"
+                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.4)" }}
               >
                 <RefreshCw className={`h-3.5 w-3.5 ${isRefreshing ? "animate-spin" : ""}`} />
               </button>
@@ -1368,7 +1383,8 @@ export function PriceChart({ symbol }: { symbol: string }) {
               <button
                 onClick={handleReset}
                 title="Fit chart to full history"
-                className="flex items-center justify-center w-7 h-7 rounded bg-card/80 border border-border/60 text-muted-foreground hover:text-foreground hover:bg-muted/70 backdrop-blur-sm shadow-md transition-all hover:scale-110 active:scale-95"
+                className="flex items-center justify-center w-7 h-7 rounded transition-all hover:scale-110 active:scale-95"
+                style={{ background: "rgba(255,255,255,0.06)", border: "1px solid rgba(255,255,255,0.1)", color: "rgba(255,255,255,0.4)" }}
               >
                 <RotateCcw className="h-3.5 w-3.5" />
               </button>
