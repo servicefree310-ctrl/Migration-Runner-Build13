@@ -29,6 +29,15 @@ const CATEGORY_META: Record<Category, { label: string; icon: typeof Sparkles; to
 
 const CURATED: Announcement[] = [
   {
+    id: "creator-rewards",
+    category: "promotion",
+    title: "Creator Rewards — Earn USDT for every video you make",
+    body: "Post videos about Zebvix on YouTube, Instagram, or TikTok and earn real USDT rewards. Get a base reward per approved video plus milestone bonuses at 1K, 5K, and 10K views.",
+    date: "2026-06-18",
+    pinned: true,
+    link: { href: "/more/creator-rewards", label: "Submit your video" },
+  },
+  {
     id: "welcome",
     category: "promotion",
     title: "Welcome to Zebvix — Sign-up bonus 50 ZBX",
