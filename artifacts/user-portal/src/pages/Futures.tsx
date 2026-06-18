@@ -121,6 +121,26 @@ function useFlashOnChange(value: number) {
   return flash;
 }
 
+// ── Funding-rate countdown (counts down within current 8h window) ──────────
+function useFundingCountdown(intervalHours = 8): string {
+  const [txt, setTxt] = useState("00:00:00");
+  useEffect(() => {
+    const tick = () => {
+      const now = Date.now();
+      const window_ms = intervalHours * 3_600_000;
+      const rem = window_ms - (now % window_ms);
+      const hh = Math.floor(rem / 3_600_000);
+      const mm = Math.floor((rem % 3_600_000) / 60_000);
+      const ss = Math.floor((rem % 60_000) / 1_000);
+      setTxt(`${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`);
+    };
+    tick();
+    const id = window.setInterval(tick, 1000);
+    return () => window.clearInterval(id);
+  }, [intervalHours]);
+  return txt;
+}
+
 // ──────────────────────────────────────────────────────────────────
 // Asset icon
 // ──────────────────────────────────────────────────────────────────
@@ -509,6 +529,7 @@ export default function Futures() {
   const latestFunding = fundingRows[0] ?? null;
   const fundingRate = latestFunding ? Number(latestFunding.rate) * 100 : null; // as %
   const fundingHours = latestFunding?.intervalHours ?? 8;
+  const fundingCountdown = useFundingCountdown(fundingHours);
 
   // ─── Mutations ───────────────────────────────
   const apiSide = side === "long" ? "buy" : "sell";
@@ -842,14 +863,19 @@ export default function Futures() {
           <HeaderStat label={`Vol(${quote})`}>{fmtCompact(quoteVol, quote === "INR" ? "₹" : "")}{quote !== "INR" && quote ? ` ${quote}` : ""}</HeaderStat>
 
           {!isSimple && (
-            <HeaderStat label={`Funding · ${fundingHours}h`}>
-              {fundingRate !== null ? (
-                <span className={fundingRate >= 0 ? "text-success" : "text-destructive"}>
-                  {fundingRate >= 0 ? "+" : ""}{fundingRate.toFixed(4)}%
+            <HeaderStat label="Funding / Countdown">
+              <div className="flex items-center gap-1.5">
+                {fundingRate !== null ? (
+                  <span className={`font-mono font-bold ${fundingRate >= 0 ? "text-success" : "text-destructive"}`}>
+                    {fundingRate >= 0 ? "+" : ""}{fundingRate.toFixed(4)}%
+                  </span>
+                ) : (
+                  <span className="text-muted-foreground">—</span>
+                )}
+                <span className="text-[10px] font-mono text-muted-foreground border border-border/60 rounded px-1 py-0.5 tracking-tight bg-muted/20">
+                  {fundingCountdown}
                 </span>
-              ) : (
-                <span className="text-muted-foreground">—</span>
-              )}
+              </div>
             </HeaderStat>
           )}
 
@@ -899,13 +925,33 @@ export default function Futures() {
           <div className="w-1/2 lg:w-full flex flex-col border-r lg:border-r-0 lg:border-b border-border min-h-0 lg:max-h-[55%]">
             <div className="px-3 py-2 flex items-center justify-between border-b border-border">
               <span className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground">Order Book</span>
-              {isPro && spread > 0 && (
+              {spread > 0 && (
                 <span className="text-[10px] text-muted-foreground tabular-nums">
-                  Spread <span className="text-foreground font-mono">{fmtPrice(spread, quote)}</span>
-                  <span className="ml-1 text-muted-foreground">({spreadPct.toFixed(3)}%)</span>
+                  <span className="text-foreground font-mono">{fmtPrice(spread, quote)}</span>
+                  <span className="ml-1 opacity-70">({spreadPct.toFixed(3)}%)</span>
                 </span>
               )}
             </div>
+            {/* Bid/Ask depth ratio bar */}
+            {(orderbook.bids.length > 0 || orderbook.asks.length > 0) && (() => {
+              const totalBid = orderbook.bids.slice(0, bookRows).reduce((s, [, q]) => s + q, 0);
+              const totalAsk = orderbook.asks.slice(0, bookRows).reduce((s, [, q]) => s + q, 0);
+              const tot = totalBid + totalAsk || 1;
+              const bidPct = (totalBid / tot) * 100;
+              return (
+                <div className="px-2 py-1.5 border-b border-border/60 space-y-1">
+                  <div className="flex justify-between text-[10px] font-mono">
+                    <span className="text-success">{bidPct.toFixed(1)}% <span className="text-muted-foreground font-sans">B</span></span>
+                    <span className="text-muted-foreground text-[9px]">{fmtCompact(totalBid + totalAsk)} {base}</span>
+                    <span className="text-destructive"><span className="text-muted-foreground font-sans">A</span> {(100 - bidPct).toFixed(1)}%</span>
+                  </div>
+                  <div className="flex h-1 rounded-full overflow-hidden">
+                    <div className="bg-success/60 h-full transition-all duration-500" style={{ width: `${bidPct}%` }} />
+                    <div className="bg-destructive/60 h-full flex-1" />
+                  </div>
+                </div>
+              );
+            })()}
             <div className="flex-1 overflow-auto px-2 py-1 text-xs font-mono">
               <div className="grid grid-cols-3 text-[10px] text-muted-foreground py-1 px-1 sticky top-0 bg-card/40 backdrop-blur z-10">
                 <span>Price ({quote})</span>
@@ -1062,6 +1108,28 @@ export default function Futures() {
         {/* ── Order Entry ── */}
         <div className={`order-2 lg:order-3 w-full ${isSimple ? "lg:max-w-sm lg:mx-auto" : "lg:w-[280px]"} bg-card/40 flex flex-col shrink-0 lg:overflow-y-auto border-t lg:border-t-0 border-border`}>
           <div className="p-3 sm:p-4 space-y-3">
+            {/* ── Available balance strip ────────────────────────── */}
+            {user && (
+              <div className="flex items-center justify-between rounded-md bg-muted/20 border border-border/60 px-3 py-2 mb-1">
+                <div className="flex flex-col">
+                  <span className="text-[9px] uppercase tracking-wider text-muted-foreground">Available</span>
+                  <span className="font-mono font-semibold text-sm">{fmtNum(collateral, 2)} <span className="text-xs text-muted-foreground">{quote}</span></span>
+                </div>
+                <div className="flex flex-col items-end">
+                  <span className="text-[9px] uppercase tracking-wider text-muted-foreground">Buying Power</span>
+                  <span className="font-mono text-primary font-bold text-sm">{fmtNum(collateral * leverage, 2)} <span className="text-xs text-muted-foreground/80">{quote}</span></span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setTransferOpen(true)}
+                  title="Transfer from Spot"
+                  className="ml-2 p-1.5 rounded hover:bg-muted/60 text-primary transition-colors"
+                >
+                  <ArrowLeftRight className="h-3.5 w-3.5" />
+                </button>
+              </div>
+            )}
+
             {/* Margin type + leverage */}
             {!isSimple && (
               <div className="grid grid-cols-2 gap-2 text-[11px]">
@@ -1345,45 +1413,28 @@ export default function Futures() {
 
             {/* Stats */}
             <div className="space-y-1 text-xs border-t border-border pt-3">
-              <div className="flex justify-between items-center">
-                <span className="text-muted-foreground">Available</span>
-                <div className="flex items-center gap-1.5">
-                  <span className="tabular-nums">{fmtNum(collateral, 2)} {quote}</span>
-                  {user && (
-                    <button
-                      type="button"
-                      onClick={() => setTransferOpen(true)}
-                      title="Transfer from Spot to Futures"
-                      className="text-primary hover:text-primary/80 flex-shrink-0"
-                    >
-                      <ArrowLeftRight className="h-3 w-3" />
-                    </button>
-                  )}
-                </div>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-muted-foreground">Buying Power</span>
-                <span className="tabular-nums text-primary">{fmtNum(buyingPower, 2)} {quote}</span>
-              </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Notional</span>
                 <span className="tabular-nums">{fmtNum(notional, 2)} {quote}</span>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Required Margin</span>
-                <span className={`tabular-nums ${margin > collateral ? "text-destructive" : ""}`}>{fmtNum(margin, 2)} {quote}</span>
+                <span className={`tabular-nums font-semibold ${margin > collateral ? "text-destructive" : ""}`}>{fmtNum(margin, 2)} {quote}</span>
               </div>
               {!isSimple && (
                 <>
-                  <div className="flex justify-between">
-                    <span className="text-muted-foreground">Liq. Price (est.)</span>
-                    <span className={`tabular-nums ${side === "long" ? "text-destructive" : "text-success"}`}>
-                      {liqPrice > 0 ? fmtPrice(liqPrice, quote) : "—"}
-                    </span>
-                  </div>
+                  {/* Liquidation price — highlighted box */}
+                  {liqPrice > 0 && (
+                    <div className={`flex justify-between items-center rounded px-2 py-1.5 mt-1 border ${side === "long" ? "border-destructive/25 bg-destructive/5" : "border-success/25 bg-success/5"}`}>
+                      <span className="text-muted-foreground text-[11px]">Est. Liq. Price</span>
+                      <span className={`tabular-nums font-mono font-bold text-[11px] ${side === "long" ? "text-destructive" : "text-success"}`}>
+                        {fmtPrice(liqPrice, quote)}
+                      </span>
+                    </div>
+                  )}
                   <div className="flex justify-between">
                     <span className="text-muted-foreground">Fee (taker / maker)</span>
-                    <span className="tabular-nums">{fmtNum(feeTaker, 2)} / {fmtNum(feeMaker, 2)}</span>
+                    <span className="tabular-nums text-[11px]">{fmtNum(feeTaker, 4)} / {fmtNum(feeMaker, 4)}</span>
                   </div>
                 </>
               )}
@@ -1764,66 +1815,115 @@ function PositionsTable({
   }
   return (
     <table className="w-full text-xs">
-      <thead className="bg-muted/20 text-[10px] uppercase tracking-wider text-muted-foreground sticky top-0">
+      <thead className="bg-muted/30 text-[10px] uppercase tracking-wider text-muted-foreground sticky top-0 z-10">
         <tr>
-          <th className="text-left px-3 py-1.5 font-medium">Symbol</th>
-          <th className="text-left px-2 py-1.5 font-medium">Side</th>
-          <th className="text-right px-2 py-1.5 font-medium">Size</th>
-          <th className="text-right px-2 py-1.5 font-medium">Entry</th>
-          <th className="text-right px-2 py-1.5 font-medium">Mark</th>
-          <th className="text-right px-2 py-1.5 font-medium">Liq.</th>
-          <th className="text-right px-2 py-1.5 font-medium">Margin</th>
-          <th className="text-right px-2 py-1.5 font-medium">PnL (ROE)</th>
-          <th className="text-right px-2 py-1.5 font-medium">SL/TP</th>
-          <th className="text-right px-3 py-1.5 font-medium">Action</th>
+          <th className="text-left px-3 py-2 font-medium">Symbol</th>
+          <th className="text-left px-2 py-2 font-medium">Side</th>
+          <th className="text-right px-2 py-2 font-medium">Size</th>
+          <th className="text-right px-2 py-2 font-medium">Entry / Mark</th>
+          <th className="text-right px-2 py-2 font-medium">Liq. Price</th>
+          <th className="text-right px-2 py-2 font-medium">Margin</th>
+          <th className="text-right px-2 py-2 font-medium">ROE% / PnL</th>
+          <th className="text-right px-2 py-2 font-medium">SL/TP</th>
+          <th className="text-right px-3 py-2 font-medium">Action</th>
         </tr>
       </thead>
       <tbody>
         {rows.map((p: any) => {
           const sideStr = String(p.side || "long").toLowerCase();
+          const isLong = sideStr === "long";
           const entry = Number(p.entryPrice ?? p.openPrice ?? 0);
           const size = Number(p.amount ?? p.size ?? p.qty ?? 0);
           const markPx = Number(p.markPrice ?? mark);
           const lev = Number(p.leverage ?? 1);
           const marginAmt = Number(p.margin ?? (entry * size) / Math.max(lev, 1));
           const liq = Number(p.liquidationPrice ?? 0);
-          const pnl = Number(p.unrealisedPnl ?? p.unrealizedPnl ?? p.pnl ?? ((markPx - entry) * size * (sideStr === "long" ? 1 : -1)));
+          const pnl = Number(p.unrealisedPnl ?? p.unrealizedPnl ?? p.pnl ?? ((markPx - entry) * size * (isLong ? 1 : -1)));
           const roe = marginAmt > 0 ? (pnl / marginAmt) * 100 : 0;
           const sym = String(p.symbol ?? `${p.currency || ""}/${p.pair || ""}`);
+
+          // Risk proximity: how close is mark to liq? 0% = far, 100% = liquidated
+          const riskPct = (liq > 0 && entry > 0)
+            ? Math.min(100, Math.abs(markPx - liq) / Math.abs(entry - liq) < 0 ? 0 : (1 - Math.abs(markPx - liq) / Math.abs(entry - liq)) * 100)
+            : 0;
+          const riskColor = riskPct > 80 ? "bg-destructive" : riskPct > 50 ? "bg-amber-400" : "bg-success/60";
+
           return (
-            <tr key={p.id} className="border-b border-border last:border-b-0 hover:bg-muted/15">
-              <td className="px-3 py-1.5 font-semibold whitespace-nowrap">
-                {sym}
-                <Badge variant="outline" className="ml-1.5 h-3.5 px-1 text-[8px]">{lev}×</Badge>
+            <tr key={p.id} className="border-b border-border/60 last:border-b-0 hover:bg-muted/10 transition-colors">
+              {/* Symbol + leverage */}
+              <td className="px-3 py-2 whitespace-nowrap">
+                <div className="flex items-center gap-1.5">
+                  <span className="font-bold text-foreground">{sym}</span>
+                  <span className="text-[9px] font-mono font-bold text-primary bg-primary/10 border border-primary/20 rounded px-1 py-0.5">{lev}×</span>
+                </div>
               </td>
-              <td className={`px-2 py-1.5 font-bold ${sideStr === "long" ? "text-success" : "text-destructive"}`}>{sideStr.toUpperCase()}</td>
-              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(size, 4)}</td>
-              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(entry, 2)}</td>
-              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(markPx, 2)}</td>
-              <td className="px-2 py-1.5 text-right font-mono tabular-nums text-amber-400">{liq > 0 ? fmtNum(liq, 2) : "—"}</td>
-              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(marginAmt, 2)}</td>
-              <td className={`px-2 py-1.5 text-right font-mono tabular-nums ${pnl >= 0 ? "text-success" : "text-destructive"}`}>
-                {pnl >= 0 ? "+" : ""}{fmtNum(pnl, 2)}
-                <span className="block text-[10px] opacity-75">({pnl >= 0 ? "+" : ""}{roe.toFixed(2)}%)</span>
+
+              {/* Side badge */}
+              <td className="px-2 py-2">
+                <span className={`inline-flex items-center px-2 py-0.5 rounded text-[10px] font-bold border ${
+                  isLong
+                    ? "bg-success/10 text-success border-success/30"
+                    : "bg-destructive/10 text-destructive border-destructive/30"
+                }`}>
+                  {isLong ? "▲ LONG" : "▼ SHORT"}
+                </span>
               </td>
-              <td className="px-2 py-1.5 text-right">
+
+              {/* Size */}
+              <td className="px-2 py-2 text-right font-mono tabular-nums text-foreground">{fmtNum(size, 4)}</td>
+
+              {/* Entry / Mark stacked */}
+              <td className="px-2 py-2 text-right">
+                <div className="font-mono tabular-nums text-muted-foreground text-[10px]">{fmtNum(entry, 2)}</div>
+                <div className="font-mono tabular-nums font-semibold">{fmtNum(markPx, 2)}</div>
+              </td>
+
+              {/* Liq price + risk bar */}
+              <td className="px-2 py-2 text-right">
+                <div className={`font-mono tabular-nums text-[11px] font-semibold ${riskPct > 70 ? "text-destructive" : riskPct > 40 ? "text-amber-400" : "text-muted-foreground"}`}>
+                  {liq > 0 ? fmtNum(liq, 2) : "—"}
+                </div>
+                {liq > 0 && (
+                  <div className="mt-0.5 h-0.5 rounded-full bg-muted/30 overflow-hidden w-full">
+                    <div className={`h-full rounded-full transition-all ${riskColor}`} style={{ width: `${Math.max(2, riskPct)}%` }} />
+                  </div>
+                )}
+              </td>
+
+              {/* Margin */}
+              <td className="px-2 py-2 text-right font-mono tabular-nums text-muted-foreground">{fmtNum(marginAmt, 2)}</td>
+
+              {/* ROE% + PnL — most prominent column */}
+              <td className="px-2 py-2 text-right">
+                <div className={`text-sm font-bold font-mono tabular-nums ${pnl >= 0 ? "text-success" : "text-destructive"}`}>
+                  {pnl >= 0 ? "+" : ""}{roe.toFixed(2)}%
+                </div>
+                <div className={`text-[10px] font-mono tabular-nums opacity-80 ${pnl >= 0 ? "text-success" : "text-destructive"}`}>
+                  {pnl >= 0 ? "+" : ""}{fmtNum(pnl, 2)}
+                </div>
+              </td>
+
+              {/* SL/TP */}
+              <td className="px-2 py-2 text-right">
                 <button
-                  className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-primary text-[10px] px-1 py-0.5 rounded hover:bg-muted/40 transition-colors"
+                  className={`inline-flex items-center gap-0.5 text-[10px] px-1.5 py-0.5 rounded border transition-colors ${
+                    p.stopLoss || p.takeProfit
+                      ? "text-success border-success/30 bg-success/5 hover:bg-success/10"
+                      : "text-muted-foreground border-border/60 hover:bg-muted/40 hover:text-primary"
+                  }`}
                   onClick={() => onEditSltp?.(p)}
                   title="Edit Stop Loss / Take Profit"
                 >
                   <Pencil className="h-2.5 w-2.5" />
-                  <span className="font-mono">
-                    {p.stopLoss || p.takeProfit
-                      ? <span className="text-success">Set</span>
-                      : "—"}
-                  </span>
+                  {p.stopLoss || p.takeProfit ? "Set" : "Add"}
                 </button>
               </td>
-              <td className="px-3 py-1.5 text-right">
+
+              {/* Actions */}
+              <td className="px-3 py-2 text-right">
                 <div className="flex items-center justify-end gap-1">
                   <button
-                    className="text-muted-foreground hover:text-violet-400 text-[10px] px-1 py-0.5 rounded hover:bg-muted/40 transition-colors"
+                    className="text-muted-foreground hover:text-violet-400 p-1 rounded hover:bg-muted/40 transition-colors"
                     onClick={() => onSharePnl?.(p, pnl, roe)}
                     title="Share PnL Card"
                     aria-label="Share PnL"
