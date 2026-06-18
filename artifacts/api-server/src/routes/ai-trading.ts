@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, aiTradingPlansTable, aiTradingSubscriptionsTable, aiTradingEarningsTable, walletsTable, coinsTable, usersTable, walletLedgerTable } from "@workspace/db";
+import { db, aiTradingPlansTable, aiTradingSubscriptionsTable, aiTradingEarningsTable, walletsTable, coinsTable, usersTable, walletLedgerTable, settingsTable } from "@workspace/db";
 import { eq, and, desc, count, gte, lte, inArray, sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
 import { getInrRate } from "../lib/price-service";
@@ -72,6 +72,30 @@ function serializeSub(s: any, plan: any) {
 
 router.get("/rates", (_req, res): void => {
   res.json({ inrRate: getInrRate() });
+});
+
+/* ── Public platform stats (hero section) ─────────────────────────────── */
+router.get("/ai-trading/platform-stats", async (_req, res): Promise<void> => {
+  const [{ realBots }] = await db.select({ realBots: count() }).from(aiTradingSubscriptionsTable)
+    .where(eq(aiTradingSubscriptionsTable.status, "active"));
+
+  const all = await db.select().from(settingsTable);
+  const map: Record<string, string> = {};
+  for (const r of all) map[r.key] = r.value ?? "";
+
+  const baseVolume = parseFloat(map["ai_hero_base_volume"] ?? "284000000");
+  const baseBots   = parseInt(map["ai_hero_base_bots"]   ?? "12000", 10);
+  const winRate    = parseFloat(map["ai_hero_win_rate"]   ?? "74.6");
+  const avgApy     = parseFloat(map["ai_hero_avg_apy"]    ?? "156");
+
+  res.json({
+    totalVolume: baseVolume,
+    activeBots:  baseBots + realBots,
+    winRate,
+    avgApy,
+    realBots,
+    baseBots,
+  });
 });
 
 router.get("/ai-trading/plans", async (_req, res): Promise<void> => {

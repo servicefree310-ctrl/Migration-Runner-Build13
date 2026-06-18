@@ -285,24 +285,33 @@ function ProjectionChart({ daily, days, amount, color }: { daily: number; days: 
 
 /* ─── Hero Ticker ────────────────────────────────────────────────────────── */
 
-const TICKER_ITEMS = [
+const TICKER_STATIC = [
   { label: "BTC/USDT", value: "+2.43%", up: true },
   { label: "ETH/USDT", value: "+1.87%", up: true },
   { label: "SOL/USDT", value: "+4.12%", up: true },
   { label: "BNB/USDT", value: "-0.34%", up: false },
-  { label: "Win Rate", value: "74.6%", up: true },
-  { label: "Bots Active", value: "12,847", up: true },
-  { label: "Total Traded", value: "$284M+", up: true },
-  { label: "Avg APY", value: "156%", up: true },
 ];
 
-function Ticker() {
+function fmtVolume(v: number) {
+  if (v >= 1_000_000_000) return `$${(v / 1_000_000_000).toFixed(1)}B+`;
+  if (v >= 1_000_000) return `$${(v / 1_000_000).toFixed(0)}M+`;
+  return `$${v.toLocaleString()}`;
+}
+
+interface PlatformStats { totalVolume: number; activeBots: number; winRate: number; avgApy: number; }
+
+function Ticker({ stats }: { stats?: PlatformStats }) {
+  const items = [
+    ...TICKER_STATIC,
+    { label: "Win Rate", value: stats ? `${stats.winRate}%` : "74.6%", up: true },
+    { label: "Bots Active", value: stats ? stats.activeBots.toLocaleString() : "12,847", up: true },
+    { label: "Total Traded", value: stats ? fmtVolume(stats.totalVolume) : "$284M+", up: true },
+    { label: "Avg APY", value: stats ? `${stats.avgApy}%` : "156%", up: true },
+  ];
   return (
     <div className="relative overflow-hidden">
-      <div className="flex gap-6 animate-[scroll_28s_linear_infinite]" style={{
-        width: "max-content",
-      }}>
-        {[...TICKER_ITEMS, ...TICKER_ITEMS].map((item, i) => (
+      <div className="flex gap-6 animate-[scroll_28s_linear_infinite]" style={{ width: "max-content" }}>
+        {[...items, ...items].map((item, i) => (
           <div key={i} className="flex items-center gap-2 shrink-0">
             <span className="text-[11px] text-muted-foreground font-medium">{item.label}</span>
             <span className={`text-[11px] font-bold ${item.up ? "text-emerald-400" : "text-rose-400"}`}>
@@ -793,6 +802,13 @@ export default function AITrading() {
   const [, navigate] = useLocation();
   const liveEvents = useLiveFeed();
 
+  const platformStatsQ = useQuery<PlatformStats>({
+    queryKey: ["ai-trading-platform-stats"],
+    queryFn: () => get<PlatformStats>("/ai-trading/platform-stats"),
+    staleTime: 60_000,
+    refetchInterval: 120_000,
+  });
+
   const plansQ = useQuery<Plan[]>({
     queryKey: ["ai-trading-plans"],
     queryFn: () => get<Plan[]>("/ai-trading/plans").catch(() => []),
@@ -906,7 +922,7 @@ export default function AITrading() {
                 <span className="text-[10px] font-bold text-amber-400 uppercase tracking-widest">Live</span>
               </div>
               <div className="overflow-hidden flex-1 min-w-0">
-                <Ticker />
+                <Ticker stats={platformStatsQ.data} />
               </div>
             </div>
 
@@ -937,13 +953,29 @@ export default function AITrading() {
                 </div>
               </div>
 
-              {/* Trust stats */}
+              {/* Trust stats — live from admin settings + real DB count */}
               <div className="grid grid-cols-2 gap-3 shrink-0 w-full sm:w-auto">
                 {[
-                  { label: "Total Volume", value: "$284M+", color: "#f59e0b" },
-                  { label: "Active Bots", value: "12,847", color: "#10b981" },
-                  { label: "Win Rate", value: "74.6%", color: "#f59e0b" },
-                  { label: "Avg APY", value: "156%", color: "#f43f5e" },
+                  {
+                    label: "Total Volume",
+                    value: platformStatsQ.data ? fmtVolume(platformStatsQ.data.totalVolume) : "$284M+",
+                    color: "#f59e0b",
+                  },
+                  {
+                    label: "Active Bots",
+                    value: platformStatsQ.data ? platformStatsQ.data.activeBots.toLocaleString() : "12,847",
+                    color: "#10b981",
+                  },
+                  {
+                    label: "Win Rate",
+                    value: platformStatsQ.data ? `${platformStatsQ.data.winRate}%` : "74.6%",
+                    color: "#f59e0b",
+                  },
+                  {
+                    label: "Avg APY",
+                    value: platformStatsQ.data ? `${platformStatsQ.data.avgApy}%` : "156%",
+                    color: "#f43f5e",
+                  },
                 ].map(s => (
                   <div key={s.label} className="rounded-2xl border border-border/40 bg-background/40 p-3 text-center">
                     <div className="text-xl font-black" style={{ color: s.color }}>{s.value}</div>
@@ -1360,12 +1392,11 @@ export default function AITrading() {
       )}
 
       {/* ── Success Modal ── */}
-      {planSuccess && (
-        <SuccessModal
-          data={planSuccess}
-          onClose={() => setPlanSuccess(null)}
-        />
-      )}
+      <SuccessModal
+        open={!!planSuccess}
+        payload={planSuccess}
+        onClose={() => setPlanSuccess(null)}
+      />
     </div>
   );
 }

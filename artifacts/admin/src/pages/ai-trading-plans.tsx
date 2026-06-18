@@ -1,6 +1,6 @@
 import { useState, useEffect, useMemo } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
-import { get, post, patch, del } from "@/lib/api";
+import { get, post, patch, del, put } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -29,7 +29,7 @@ import {
   Zap, Shield, AlertTriangle, Flame, Activity, DollarSign,
   Calendar, ArrowUpRight, CheckCircle2, Clock, XCircle,
   RefreshCw, Eye, EyeOff, Target, Sparkles, Award, Layers,
-  ChevronDown, ChevronUp,
+  ChevronDown, ChevronUp, Settings2, Save,
 } from "lucide-react";
 import { PageHeader } from "@/components/premium/PageHeader";
 import { PremiumStatCard } from "@/components/premium/PremiumStatCard";
@@ -68,6 +68,13 @@ interface Stats {
   activeSubscriptions: number;
   totalSubscriptions: number;
   totalEarningsPaid: number;
+}
+
+interface HeroStats {
+  baseVolume: string;
+  baseBots: string;
+  winRate: string;
+  avgApy: string;
 }
 
 const RISK_META: Record<string, {
@@ -544,6 +551,25 @@ export default function AITradingPlansPage() {
     refetchInterval: 30000,
   });
 
+  const { data: heroStats } = useQuery<HeroStats>({
+    queryKey: ["/admin/ai-trading/hero-stats"],
+    queryFn: () => get<HeroStats>("/admin/ai-trading/hero-stats"),
+  });
+
+  const [heroForm, setHeroForm] = useState({ baseVolume: "", baseBots: "", winRate: "", avgApy: "" });
+  const [heroSaving, setHeroSaving] = useState(false);
+
+  useEffect(() => {
+    if (heroStats) {
+      setHeroForm({
+        baseVolume: heroStats.baseVolume,
+        baseBots: heroStats.baseBots,
+        winRate: heroStats.winRate,
+        avgApy: heroStats.avgApy,
+      });
+    }
+  }, [heroStats]);
+
   const invalidate = () => {
     qc.invalidateQueries({ queryKey: ["/admin/ai-trading/plans"] });
     qc.invalidateQueries({ queryKey: ["/admin/ai-trading/subscriptions"] });
@@ -682,6 +708,9 @@ export default function AITradingPlansPage() {
           </TabsTrigger>
           <TabsTrigger value="analytics" className="data-[state=active]:gold-bg data-[state=active]:text-black font-medium text-sm gap-2">
             <BarChart2 className="w-4 h-4" /> Analytics
+          </TabsTrigger>
+          <TabsTrigger value="hero-stats" className="data-[state=active]:gold-bg data-[state=active]:text-black font-medium text-sm gap-2">
+            <Settings2 className="w-4 h-4" /> Hero Stats
           </TabsTrigger>
         </TabsList>
 
@@ -991,6 +1020,121 @@ export default function AITradingPlansPage() {
                 })}
               </div>
             )}
+          </SectionCard>
+        </TabsContent>
+
+        {/* ── HERO STATS TAB ── */}
+        <TabsContent value="hero-stats" className="mt-5">
+          <SectionCard
+            title="Hero Section Stats"
+            description="These numbers appear on the AI Trading page for all visitors. 'Active Bots' displayed = Base Bots + real subscriber count from DB."
+          >
+            <div className="space-y-6">
+              {/* Info banner */}
+              <div className="flex items-start gap-3 p-4 rounded-xl bg-amber-500/10 border border-amber-500/20">
+                <Sparkles className="w-4 h-4 text-amber-400 shrink-0 mt-0.5" />
+                <div className="text-sm text-amber-300/90">
+                  <span className="font-semibold">Active Bots</span> shown to users = <span className="font-mono">Base Bots ({heroForm.baseBots || heroStats?.baseBots || "12000"})</span> + <span className="font-semibold text-emerald-400">{stats?.activeSubscriptions ?? 0} real subscribers</span> = <span className="font-bold text-white">{(parseInt(heroForm.baseBots || heroStats?.baseBots || "12000", 10) + (stats?.activeSubscriptions ?? 0)).toLocaleString()}</span>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-5">
+                {/* Base Volume */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-white flex items-center gap-2">
+                    <DollarSign className="w-4 h-4 text-amber-400" />
+                    Base Volume (USD)
+                  </Label>
+                  <Input
+                    type="number"
+                    className="bg-white/5 border-white/10 text-white"
+                    placeholder="e.g. 284000000"
+                    value={heroForm.baseVolume}
+                    onChange={e => setHeroForm(f => ({ ...f, baseVolume: e.target.value }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">Displays as "$284M+" or "$1.2B+" depending on the value</p>
+                </div>
+
+                {/* Base Bots */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-white flex items-center gap-2">
+                    <Bot className="w-4 h-4 text-emerald-400" />
+                    Base Bots Count
+                  </Label>
+                  <Input
+                    type="number"
+                    className="bg-white/5 border-white/10 text-white"
+                    placeholder="e.g. 12000"
+                    value={heroForm.baseBots}
+                    onChange={e => setHeroForm(f => ({ ...f, baseBots: e.target.value }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">Real subscriber count ({stats?.activeSubscriptions ?? 0} now) is added on top automatically</p>
+                </div>
+
+                {/* Win Rate */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-white flex items-center gap-2">
+                    <TrendingUp className="w-4 h-4 text-amber-400" />
+                    Win Rate (%)
+                  </Label>
+                  <Input
+                    type="number"
+                    step="0.1"
+                    className="bg-white/5 border-white/10 text-white"
+                    placeholder="e.g. 74.6"
+                    value={heroForm.winRate}
+                    onChange={e => setHeroForm(f => ({ ...f, winRate: e.target.value }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">Shown as "74.6%" in ticker and trust stats</p>
+                </div>
+
+                {/* Avg APY */}
+                <div className="space-y-2">
+                  <Label className="text-sm font-medium text-white flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-rose-400" />
+                    Average APY (%)
+                  </Label>
+                  <Input
+                    type="number"
+                    className="bg-white/5 border-white/10 text-white"
+                    placeholder="e.g. 156"
+                    value={heroForm.avgApy}
+                    onChange={e => setHeroForm(f => ({ ...f, avgApy: e.target.value }))}
+                  />
+                  <p className="text-[11px] text-muted-foreground">Shown as "156%" in ticker and trust stats</p>
+                </div>
+              </div>
+
+              <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                <div className="text-xs text-muted-foreground">
+                  Changes apply immediately to the user portal hero section.
+                </div>
+                <Button
+                  className="gold-bg text-black font-semibold hover:opacity-90 gap-2"
+                  disabled={heroSaving}
+                  onClick={async () => {
+                    setHeroSaving(true);
+                    try {
+                      await put("/admin/ai-trading/hero-stats", {
+                        baseVolume: heroForm.baseVolume,
+                        baseBots: heroForm.baseBots,
+                        winRate: heroForm.winRate,
+                        avgApy: heroForm.avgApy,
+                      });
+                      qc.invalidateQueries({ queryKey: ["/admin/ai-trading/hero-stats"] });
+                      toast({ title: "Hero stats saved", description: "User portal will reflect changes on next refresh." });
+                    } catch (e: any) {
+                      toast({ title: "Save failed", description: e.message, variant: "destructive" });
+                    } finally {
+                      setHeroSaving(false);
+                    }
+                  }}
+                >
+                  {heroSaving ? <RefreshCw className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+                  {heroSaving ? "Saving…" : "Save Stats"}
+                </Button>
+              </div>
+            </div>
           </SectionCard>
         </TabsContent>
       </Tabs>

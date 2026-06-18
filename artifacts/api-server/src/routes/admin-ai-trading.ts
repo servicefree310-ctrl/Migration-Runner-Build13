@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, aiTradingPlansTable, aiTradingSubscriptionsTable, aiTradingEarningsTable, usersTable } from "@workspace/db";
+import { db, aiTradingPlansTable, aiTradingSubscriptionsTable, aiTradingEarningsTable, usersTable, settingsTable } from "@workspace/db";
 import { eq, desc, count, sum } from "drizzle-orm";
 import { requireRole } from "../middlewares/auth";
 
@@ -106,6 +106,44 @@ router.get("/admin/ai-trading/stats", requireAdmin, async (_req, res): Promise<v
     totalSubscriptions: totalSubs.count,
     totalEarningsPaid: parseFloat(earnings.total ?? "0"),
   });
+});
+
+/* ── Hero Stats Settings (admin CRUD) ──────────────────────────────────── */
+
+const HERO_KEYS = ["ai_hero_base_volume", "ai_hero_base_bots", "ai_hero_win_rate", "ai_hero_avg_apy"] as const;
+
+async function getHeroSettings() {
+  const rows = await db.select().from(settingsTable)
+    .where(eq(settingsTable.key, "ai_hero_base_volume"))
+    .limit(0); // trick to get type; we do a bulk fetch below
+  const all = await db.select().from(settingsTable);
+  const map: Record<string, string> = {};
+  for (const r of all) map[r.key] = r.value ?? "";
+  return {
+    baseVolume: map["ai_hero_base_volume"] ?? "284000000",
+    baseBots:   map["ai_hero_base_bots"]   ?? "12000",
+    winRate:    map["ai_hero_win_rate"]     ?? "74.6",
+    avgApy:     map["ai_hero_avg_apy"]      ?? "156",
+  };
+}
+
+router.get("/admin/ai-trading/hero-stats", requireAdmin, async (_req, res): Promise<void> => {
+  res.json(await getHeroSettings());
+});
+
+router.put("/admin/ai-trading/hero-stats", requireAdmin, async (req, res): Promise<void> => {
+  const { baseVolume, baseBots, winRate, avgApy } = req.body ?? {};
+  const upserts: { key: string; value: string }[] = [];
+  if (baseVolume !== undefined) upserts.push({ key: "ai_hero_base_volume", value: String(baseVolume) });
+  if (baseBots   !== undefined) upserts.push({ key: "ai_hero_base_bots",   value: String(baseBots) });
+  if (winRate    !== undefined) upserts.push({ key: "ai_hero_win_rate",    value: String(winRate) });
+  if (avgApy     !== undefined) upserts.push({ key: "ai_hero_avg_apy",     value: String(avgApy) });
+
+  for (const u of upserts) {
+    await db.insert(settingsTable).values({ key: u.key, value: u.value })
+      .onConflictDoUpdate({ target: settingsTable.key, set: { value: u.value } });
+  }
+  res.json(await getHeroSettings());
 });
 
 export default router;
