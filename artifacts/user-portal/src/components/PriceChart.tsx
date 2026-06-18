@@ -774,13 +774,17 @@ export function PriceChart({ symbol }: { symbol: string }) {
           candlesRef.current.push(c);
           if (candlesRef.current.length > 1000) candlesRef.current = candlesRef.current.slice(-800);
         }
-        // Update main series (price line is NOT updated here — driven by actual trades only)
+        // Update main series + price line (color = current candle direction, not trade side)
         if (kind === "heikinashi") {
           const ha = computeHA(candlesRef.current);
           const haLast = ha[ha.length - 1];
-          if (haLast) mainSeriesRef.current!.update({ time: haLast.time as Time, open: haLast.open, high: haLast.high, low: haLast.low, close: haLast.close } as any);
+          if (haLast) {
+            mainSeriesRef.current!.update({ time: haLast.time as Time, open: haLast.open, high: haLast.high, low: haLast.low, close: haLast.close } as any);
+            ensurePriceLine(mainSeriesRef.current!, haLast.close, haLast.close >= haLast.open);
+          }
         } else {
           applyOneCandleToMain(c, kind, mainSeriesRef.current!);
+          ensurePriceLine(mainSeriesRef.current!, c.close, c.close >= c.open);
         }
         // Volume
         if (volumeSeriesRef.current) {
@@ -817,16 +821,6 @@ export function PriceChart({ symbol }: { symbol: string }) {
       try { chartRef.current?.timeScale().scrollToRealTime(); } catch { /* */ }
     }
   }, [liveCandles, seedLoaded, kind]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Price line — driven by actual trades only (not index/OHLCV) ──
-  useEffect(() => {
-    if (!seedLoaded || !mainSeriesRef.current || liveTrades.length === 0) return;
-    const t = liveTrades[0];
-    if (!t || !(t.price > 0)) return;
-    try {
-      ensurePriceLine(mainSeriesRef.current, t.price, t.side === "buy");
-    } catch { /* */ }
-  }, [liveTrades, seedLoaded]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Helpers (hoisted) ─────────────────────────────────────────
   function ensurePriceLine(series: ISeriesApi<SeriesType>, price: number, positive: boolean) {
