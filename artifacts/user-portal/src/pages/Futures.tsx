@@ -20,10 +20,10 @@ import { Badge } from "@/components/ui/badge";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { toast } from "sonner";
-import { SuccessModal, type GenericSuccess } from "@/components/SuccessModal";
 import { useAuth } from "@/lib/auth";
 import { KycGate } from "@/components/KycGate";
 import { PriceChart } from "@/components/PriceChart";
+import { DepthChart } from "@/components/DepthChart";
 import {
   Star,
   ChevronDown,
@@ -40,6 +40,7 @@ import {
   Pencil,
   ArrowLeftRight,
   Check,
+  Share2,
 } from "lucide-react";
 import {
   Dialog,
@@ -268,7 +269,7 @@ function HeaderStat({ label, children, className = "" }: { label: string; childr
 // ──────────────────────────────────────────────────────────────────
 // Main Futures page
 // ──────────────────────────────────────────────────────────────────
-type OrderType = "limit" | "market";
+type OrderType = "limit" | "market" | "trailing_stop";
 type Side = "long" | "short";
 type MarginType = "isolated" | "cross";
 
@@ -304,9 +305,13 @@ export default function Futures() {
   const { favs, toggle: toggleFav } = useFavorites();
   const isFav = favs.has(symbol);
 
+  const [chartView, setChartView] = useState<"price" | "depth">("price");
   const [side, setSide] = useState<Side>("long");
   const [type, setType] = useState<OrderType>("limit");
   const [marginType, setMarginType] = useState<MarginType>("isolated");
+  const [postOnly, setPostOnly] = useState(false);
+  const [trailPct, setTrailPct] = useState("0.5");
+  const [pnlSharePos, setPnlSharePos] = useState<any | null>(null);
   const [leverage, setLeverage] = useState(10);
   const [price, setPrice] = useState("");
   const [amount, setAmount] = useState("");
@@ -328,7 +333,6 @@ export default function Futures() {
   const [transferOpen, setTransferOpen] = useState(false);
   const [transferAmount, setTransferAmount] = useState("");
 
-  const [futuresSuccess, setFuturesSuccess] = useState<GenericSuccess | null>(null);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
     try {
       const v = window.localStorage.getItem(LAYOUT_KEY);
@@ -339,6 +343,20 @@ export default function Futures() {
   useEffect(() => {
     try { window.localStorage.setItem(LAYOUT_KEY, layoutMode); } catch { /* ignore */ }
   }, [layoutMode]);
+
+  // ─── Keyboard shortcuts (B=long, S=short, Esc=cancel all) ─────────
+  useEffect(() => {
+    const handler = (e: KeyboardEvent) => {
+      const tag = (e.target as HTMLElement)?.tagName;
+      if (tag === "INPUT" || tag === "TEXTAREA" || (e.target as HTMLElement)?.isContentEditable) return;
+      if (e.key === "b" || e.key === "B") setSide("long");
+      if (e.key === "s" || e.key === "S") setSide("short");
+      if (e.key === "1") setType("limit");
+      if (e.key === "2") setType("market");
+    };
+    window.addEventListener("keydown", handler);
+    return () => window.removeEventListener("keydown", handler);
+  }, []);
   const isSimple = layoutMode === "simple";
   const isPro = layoutMode === "pro";
   const bookRows = isPro ? 16 : 12;
@@ -479,19 +497,10 @@ export default function Futures() {
     mutationFn: (data: any) => post("/futures/order", data),
     onSuccess: () => {
       const isLong = side === "long";
-      setFuturesSuccess({
-        kind: "generic",
-        accentColor: isLong ? "#10B981" : "#F87171",
-        iconKind: "futures",
-        title: isLong ? "Long Position Queued!" : "Short Position Queued!",
-        subtitle: `${base}/${quote} · ${leverage}× Leverage`,
-        rows: [
-          { label: "Side",   value: isLong ? "▲ LONG" : "▼ SHORT", accent: isLong ? "text-emerald-400" : "text-rose-400" },
-          { label: "Size",   value: `${amount} ${base}` },
-          { label: "Type",   value: type === "market" ? "Market Order" : `Limit @ ${price} ${quote}` },
-          { label: "Margin", value: `${leverage}× ${marginType}` },
-        ],
-        primaryLabel: "Continue Trading",
+      const sideLabel = isLong ? "▲ Long" : "▼ Short";
+      const typeLabel = type === "market" ? "market order" : `limit @ ${price} ${quote}`;
+      toast.success(`${sideLabel} ${typeLabel}`, {
+        description: `${amount} ${base} · ${leverage}× ${marginType} · ${base}/${quote} PERP`,
       });
       setPrice("");
       setAmount("");
@@ -606,16 +615,19 @@ export default function Futures() {
     if (!user) { toast.error("Please log in"); return; }
     if (!(amt > 0)) { toast.error("Enter a size"); return; }
     if (type === "limit" && !(Number(price) > 0)) { toast.error("Enter a price"); return; }
+    if (type === "trailing_stop" && !(Number(trailPct) > 0)) { toast.error("Enter a trail distance"); return; }
     if (margin > collateral + 1e-9) { toast.error("Insufficient margin"); return; }
     orderMutation.mutate({
       currency: base,
       pair: quote,
       side: apiSide,
-      type,
+      type: type === "trailing_stop" ? "market" : type,
       amount: amt,
       price: type === "limit" ? Number(price) : undefined,
       leverage,
       reduceOnly: reduceOnly || undefined,
+      postOnly: postOnly && type === "limit" ? true : undefined,
+      trailPercent: type === "trailing_stop" ? Number(trailPct) : undefined,
       stopLossPrice: slEnabled && Number(slPrice) > 0 ? Number(slPrice) : undefined,
       takeProfitPrice: tpEnabled && Number(tpPrice) > 0 ? Number(tpPrice) : undefined,
     });
@@ -698,6 +710,7 @@ export default function Futures() {
             setSltpEditSl(p.stopLoss ?? "");
             setSltpEditTp(p.takeProfit ?? "");
           }}
+          onSharePnl={(p, pnl, roe) => setPnlSharePos({ ...p, _pnl: pnl, _roe: roe })}
         />
       </TabsContent>
       <TabsContent value="open" className="flex-1 m-0 overflow-auto">
@@ -925,8 +938,23 @@ export default function Futures() {
 
         {/* Chart + bottom panel — CENTER column on desktop */}
         <div className="flex flex-col min-w-0 order-1 lg:order-2 lg:flex-1 lg:border-r lg:border-border">
+          <div className="flex items-center gap-1 px-3 shrink-0 h-8 border-b border-border bg-card/40">
+            {(["price", "depth"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setChartView(v)}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${chartView === v ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {v === "price" ? "Price" : "Depth Chart"}
+              </button>
+            ))}
+          </div>
           <div className={`h-[36vh] sm:h-[44vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[65vh]" : ""}`}>
-            <PriceChart symbol={symbol} mode="futures" />
+            {chartView === "price"
+              ? <PriceChart symbol={symbol} mode="futures" />
+              : <DepthChart bids={orderbook.bids} asks={orderbook.asks} />
+            }
           </div>
 
           {!isSimple && (
@@ -959,10 +987,11 @@ export default function Futures() {
                       <button
                         key={m}
                         type="button"
-                        onClick={() => setMarginType(m)}
-                        className={`w-full text-left px-2 py-1.5 text-xs rounded hover:bg-muted/40 ${marginType === m ? "bg-primary/10 text-primary font-semibold" : ""}`}
+                        onClick={() => m === "isolated" ? setMarginType(m) : undefined}
+                        disabled={m === "cross"}
+                        className={`w-full text-left px-2 py-1.5 text-xs rounded transition-colors ${m === "cross" ? "opacity-35 cursor-not-allowed" : "hover:bg-muted/40"} ${marginType === m ? "bg-primary/10 text-primary font-semibold" : ""}`}
                       >
-                        {m === "isolated" ? "Isolated · Per-position margin" : "Cross · Shared margin (coming soon)"}
+                        {m === "isolated" ? "Isolated · Per-position margin" : "Cross · Shared margin (soon)"}
                       </button>
                     ))}
                   </PopoverContent>
@@ -1050,14 +1079,14 @@ export default function Futures() {
 
             {/* Order type tabs */}
             <div className="flex gap-1 p-0.5 bg-muted/30 rounded-md text-xs">
-              {(["limit", "market"] as OrderType[]).map((t) => (
+              {(["limit", "market", "trailing_stop"] as OrderType[]).map((t) => (
                 <button
                   key={t}
                   type="button"
                   onClick={() => setType(t)}
-                  className={`flex-1 py-1.5 rounded font-medium capitalize ${type === t ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
+                  className={`flex-1 py-1.5 rounded font-medium ${type === t ? "bg-card shadow-sm text-foreground" : "text-muted-foreground hover:text-foreground"}`}
                 >
-                  {t}
+                  {t === "trailing_stop" ? "Trail" : t === "limit" ? "Limit" : "Market"}
                 </button>
               ))}
             </div>
@@ -1077,6 +1106,28 @@ export default function Futures() {
                       {lv}×
                     </button>
                   ))}
+                </div>
+              </div>
+            )}
+
+            {/* Trailing stop — trail distance */}
+            {type === "trailing_stop" && (
+              <div>
+                <div className="text-[10px] uppercase tracking-wider text-muted-foreground mb-1">Trail Distance (%)</div>
+                <div className="relative">
+                  <Input
+                    type="number"
+                    value={trailPct}
+                    onChange={(e) => setTrailPct(e.target.value)}
+                    placeholder="0.5"
+                    className="font-mono pr-8 h-9"
+                    step="0.1"
+                    min="0.1"
+                  />
+                  <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-muted-foreground">%</span>
+                </div>
+                <div className="text-[10px] text-muted-foreground mt-1">
+                  Follows price · Triggers when market reverses by {trailPct || "0.5"}%
                 </div>
               </div>
             )}
@@ -1183,16 +1234,16 @@ export default function Futures() {
               </div>
             )}
 
-            {/* Reduce-only / Post-only — Post-only currently unsupported by the matching engine, marked as Soon. */}
+            {/* Reduce-only / Post-only */}
             {!isSimple && (
               <div className="grid grid-cols-2 gap-2">
-                <label className="flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded border border-border bg-muted/20">
+                <label className="flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded border border-border bg-muted/20 cursor-pointer">
                   <span className="text-muted-foreground">Reduce-only</span>
                   <Switch checked={reduceOnly} onCheckedChange={setReduceOnly} />
                 </label>
-                <label className="flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded border border-border bg-muted/10 opacity-60 cursor-not-allowed" title="Post-only orders coming soon">
+                <label className={`flex items-center justify-between gap-2 text-xs px-2 py-1.5 rounded border border-border bg-muted/20 ${type === "market" ? "opacity-40 cursor-not-allowed" : "cursor-pointer"}`}>
                   <span className="text-muted-foreground">Post-only</span>
-                  <Badge variant="outline" className="h-4 px-1.5 text-[9px] font-medium">Soon</Badge>
+                  <Switch checked={postOnly} onCheckedChange={setPostOnly} disabled={type === "market"} />
                 </label>
               </div>
             )}
@@ -1295,11 +1346,6 @@ export default function Futures() {
         )}
       </div>
 
-      <SuccessModal
-        open={futuresSuccess !== null}
-        onClose={() => setFuturesSuccess(null)}
-        payload={futuresSuccess}
-      />
 
       {/* ── SL/TP Edit Dialog ── */}
       <Dialog open={sltpEditPos !== null} onOpenChange={(o) => { if (!o) setSltpEditPos(null); }}>
@@ -1394,6 +1440,72 @@ export default function Futures() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      {/* ── PnL Share Card Dialog ── */}
+      <Dialog open={pnlSharePos !== null} onOpenChange={(o) => { if (!o) setPnlSharePos(null); }}>
+        <DialogContent className="max-w-xs p-0 overflow-hidden rounded-2xl">
+          {pnlSharePos && (() => {
+            const pnl: number = pnlSharePos._pnl ?? 0;
+            const roe: number = pnlSharePos._roe ?? 0;
+            const sym: string = String(pnlSharePos.symbol ?? "");
+            const sideStr: string = String(pnlSharePos.side ?? "").toLowerCase();
+            const isLong = sideStr === "long" || sideStr === "buy";
+            const posColor = isLong ? "#10b981" : "#f43f5e";
+            return (
+              <div
+                className="relative flex flex-col items-center justify-between p-6 min-h-[200px]"
+                style={{
+                  background: `linear-gradient(135deg, ${isLong ? "#052e16 0%, #14532d 60%, #052e16 100%" : "#450a0a 0%, #7f1d1d 60%, #450a0a 100%"})`,
+                }}
+              >
+                {/* Watermark */}
+                <div className="absolute inset-0 flex items-center justify-center opacity-5 select-none pointer-events-none">
+                  <span className="text-7xl font-black tracking-widest text-white">ZEBVIX</span>
+                </div>
+
+                <div className="relative z-10 w-full flex flex-col gap-4">
+                  {/* Header */}
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <div className="text-white/60 text-xs uppercase tracking-wider">Futures</div>
+                      <div className="text-white font-bold text-lg">{sym.replace("/", "")}</div>
+                    </div>
+                    <div
+                      className="px-3 py-1 rounded-full text-xs font-bold"
+                      style={{ background: posColor + "33", color: posColor, border: `1px solid ${posColor}44` }}
+                    >
+                      {isLong ? "LONG" : "SHORT"} {pnlSharePos.leverage ?? ""}×
+                    </div>
+                  </div>
+
+                  {/* PnL */}
+                  <div className="text-center">
+                    <div className="text-white/50 text-xs mb-1">Unrealised PnL</div>
+                    <div className="font-black text-4xl" style={{ color: posColor }}>
+                      {pnl >= 0 ? "+" : ""}{pnl.toFixed(2)} USDT
+                    </div>
+                    <div className="font-bold text-lg mt-1" style={{ color: posColor }}>
+                      {roe >= 0 ? "+" : ""}{roe.toFixed(2)}% ROE
+                    </div>
+                  </div>
+
+                  {/* Entry / Mark */}
+                  <div className="flex justify-between text-xs text-white/50">
+                    <span>Entry: <span className="text-white/80 font-mono">{Number(pnlSharePos.entryPrice ?? 0).toFixed(2)}</span></span>
+                    <span>Mark: <span className="text-white/80 font-mono">{Number(pnlSharePos.markPrice ?? pnlSharePos.currentPrice ?? 0).toFixed(2)}</span></span>
+                  </div>
+
+                  {/* Branding */}
+                  <div className="flex items-center justify-between pt-2 border-t border-white/10">
+                    <span className="text-white/40 text-[10px]">zebvix.com</span>
+                    <span className="text-white/30 text-[9px]">{new Date().toLocaleDateString()}</span>
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1411,6 +1523,7 @@ function PositionsTable({
   onClose,
   closingId,
   onEditSltp,
+  onSharePnl,
 }: {
   rows: any[];
   loggedOut: boolean;
@@ -1421,6 +1534,7 @@ function PositionsTable({
   onClose: (p: any) => void;
   closingId?: string | number;
   onEditSltp?: (p: any) => void;
+  onSharePnl?: (p: any, pnl: number, roe: number) => void;
 }) {
   if (loggedOut) {
     return (
@@ -1503,14 +1617,24 @@ function PositionsTable({
                 </button>
               </td>
               <td className="px-3 py-1.5 text-right">
-                <button
-                  className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50"
-                  onClick={() => onClose({ ...p, side: sideStr })}
-                  disabled={closingId === p.id}
-                  aria-label="Close position"
-                >
-                  <X className="h-3 w-3 inline-block" /> Close
-                </button>
+                <div className="flex items-center justify-end gap-1">
+                  <button
+                    className="text-muted-foreground hover:text-violet-400 text-[10px] px-1 py-0.5 rounded hover:bg-muted/40 transition-colors"
+                    onClick={() => onSharePnl?.(p, pnl, roe)}
+                    title="Share PnL Card"
+                    aria-label="Share PnL"
+                  >
+                    <Share2 className="h-3 w-3" />
+                  </button>
+                  <button
+                    className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50"
+                    onClick={() => onClose({ ...p, side: sideStr })}
+                    disabled={closingId === p.id}
+                    aria-label="Close position"
+                  >
+                    <X className="h-3 w-3 inline-block" /> Close
+                  </button>
+                </div>
               </td>
             </tr>
           );

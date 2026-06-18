@@ -172,7 +172,17 @@ function fmtCompact(n: number, prefix = ""): string {
 // ══════════════════════════════════════════════════════════════════
 // Component
 // ══════════════════════════════════════════════════════════════════
-export function PriceChart({ symbol, mode = "spot" }: { symbol: string; mode?: "spot" | "futures" }) {
+export function PriceChart({
+  symbol,
+  mode = "spot",
+  openOrders,
+  myTrades,
+}: {
+  symbol: string;
+  mode?: "spot" | "futures";
+  openOrders?: Array<{ id?: string | number; price?: number | string; side?: string; type?: string }>;
+  myTrades?: Array<{ price: number; side: string; ts: number }>;
+}) {
   const containerRef = useRef<HTMLDivElement>(null);
   const wrapperRef   = useRef<HTMLDivElement>(null);
   const chartRef     = useRef<IChartApi | null>(null);
@@ -195,6 +205,8 @@ export function PriceChart({ symbol, mode = "spot" }: { symbol: string; mode?: "
   const stochObRef      = useRef<IPriceLine | null>(null);
   const stochOsRef      = useRef<IPriceLine | null>(null);
   const priceLineRef    = useRef<IPriceLine | null>(null);
+  const orderLinesRef   = useRef<Map<string, IPriceLine>>(new Map());
+  const tradeMarkersRef = useRef<IPriceLine[]>([]);
   const lastTimeRef     = useRef<number>(0);
   const candlesRef      = useRef<Candle[]>([]);
   const atRightEdgeRef  = useRef<boolean>(true); // track if user has scrolled away from latest bar
@@ -314,6 +326,8 @@ export function PriceChart({ symbol, mode = "spot" }: { symbol: string; mode?: "
       stochObRef.current     = null;
       stochOsRef.current     = null;
       priceLineRef.current   = null;
+    orderLinesRef.current  = new Map();
+    tradeMarkersRef.current = [];
     };
   }, []);
 
@@ -498,6 +512,61 @@ export function PriceChart({ symbol, mode = "spot" }: { symbol: string; mode?: "
       ensurePriceLine(s, last.close, last.close >= last.open);
     }
   }, [kind]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ── Order price lines (open orders passed from parent) ───────
+  useEffect(() => {
+    const series = mainSeriesRef.current;
+    if (!series) return;
+    // Remove stale lines
+    orderLinesRef.current.forEach((pl) => { try { series.removePriceLine(pl); } catch { /* */ } });
+    orderLinesRef.current = new Map();
+    // Draw fresh lines
+    for (const o of (openOrders ?? [])) {
+      const px = Number(o.price ?? 0);
+      if (!px) continue;
+      const isBuy = String(o.side ?? "").toLowerCase() === "buy";
+      const color = isBuy ? "#10b981" : "#f43f5e";
+      const label = `${isBuy ? "BUY" : "SELL"}`;
+      const key = String(o.id ?? Math.random());
+      try {
+        const pl = series.createPriceLine({
+          price: px,
+          color,
+          lineWidth: 1,
+          lineStyle: LineStyle.Dashed,
+          axisLabelVisible: true,
+          title: label,
+        } as any);
+        orderLinesRef.current.set(key, pl);
+      } catch { /* */ }
+    }
+  }, [openOrders, kind]); // re-run when kind changes (series recreated)
+
+  // ── Execution markers (filled trades from parent) ─────────────
+  useEffect(() => {
+    const series = mainSeriesRef.current;
+    if (!series) return;
+    // Remove stale markers
+    tradeMarkersRef.current.forEach((pl) => { try { series.removePriceLine(pl); } catch { /* */ } });
+    tradeMarkersRef.current = [];
+    // Draw latest 5 fills as price lines (avoids setMarkers API differences)
+    for (const t of (myTrades ?? []).slice(0, 5)) {
+      const px = Number(t.price ?? 0);
+      if (!px) continue;
+      const isBuy = String(t.side ?? "").toLowerCase() === "buy";
+      try {
+        const pl = series.createPriceLine({
+          price: px,
+          color: isBuy ? "rgba(16,185,129,0.55)" : "rgba(244,63,94,0.55)",
+          lineWidth: 1,
+          lineStyle: LineStyle.Dotted,
+          axisLabelVisible: true,
+          title: isBuy ? "▲ Fill" : "▼ Fill",
+        } as any);
+        tradeMarkersRef.current.push(pl);
+      } catch { /* */ }
+    }
+  }, [myTrades, kind]); // re-run when kind changes (series recreated)
 
   // ── Volume ────────────────────────────────────────────────────
   useEffect(() => {

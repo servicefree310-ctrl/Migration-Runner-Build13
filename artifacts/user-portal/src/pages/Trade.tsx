@@ -19,10 +19,9 @@ import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover
 import { Tabs, TabsList, TabsTrigger, TabsContent } from "@/components/ui/tabs";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { toast } from "sonner";
-import { SuccessModal, type OrderSuccess } from "@/components/SuccessModal";
-import { ErrorModal } from "@/components/ErrorModal";
 import { useAuth } from "@/lib/auth";
 import { PriceChart } from "@/components/PriceChart";
+import { DepthChart } from "@/components/DepthChart";
 import { OrderFillsDialog } from "@/components/OrderFillsDialog";
 import { cn } from "@/lib/utils";
 import {
@@ -342,6 +341,7 @@ export default function Trade() {
       if (e.key === "s" || e.key === "S") setSide("sell");
       if (e.key === "1") setType("limit");
       if (e.key === "2") setType("market");
+      if (e.key === "3") setType("stop");
     };
     window.addEventListener("keydown", handler);
     return () => window.removeEventListener("keydown", handler);
@@ -557,30 +557,23 @@ export default function Trade() {
     }));
   }, [myTradesData]);
 
-  // ─── Success modal state ──────────────────
+  const [chartView, setChartView] = useState<"price" | "depth">("price");
+
   const pendingOrderRef = useRef<{
     side: "buy" | "sell"; orderType: string; base: string;
     quote: string; amount: string; price: string;
   } | null>(null);
-  const [orderSuccess, setOrderSuccess] = useState<OrderSuccess | null>(null);
-  const [orderError, setOrderError] = useState<string | null>(null);
 
   // ─── Mutations ────────────────────────────
   const orderMutation = useMutation({
     mutationFn: (data: any) => post("/exchange/order", data),
-    onSuccess: (res: any) => {
+    onSuccess: (_res: any) => {
       const p = pendingOrderRef.current;
       if (p) {
-        setOrderSuccess({
-          kind: "order",
-          side: p.side,
-          orderType: p.orderType,
-          pair: `${p.base}/${p.quote}`,
-          amount: Number(p.amount).toFixed(6).replace(/\.?0+$/, ""),
-          baseSymbol: p.base,
-          quoteSymbol: p.quote,
-          price: p.orderType !== "market" ? p.price : undefined,
-          orderId: res?.id,
+        const sideLabel = p.side === "buy" ? "▲ Buy" : "▼ Sell";
+        const typeLabel = p.orderType === "market" ? "market order" : `limit @ ${p.price} ${p.quote}`;
+        toast.success(`${sideLabel} ${typeLabel}`, {
+          description: `${Number(p.amount).toFixed(6).replace(/\.?0+$/, "")} ${p.base} · ${p.base}/${p.quote}`,
         });
       }
       setPrice("");
@@ -593,7 +586,7 @@ export default function Trade() {
       qc.invalidateQueries({ queryKey: ["wallet"] });
       qc.invalidateQueries({ queryKey: ["my-trades"] });
     },
-    onError: (err: any) => setOrderError(err?.message || "Failed to place order"),
+    onError: (err: any) => toast.error(err?.message || "Failed to place order"),
   });
 
   const cancelMutation = useMutation({
@@ -1061,8 +1054,23 @@ export default function Trade() {
 
         {/* Chart + bottom orders — CENTER column on desktop */}
         <div className="flex flex-col min-w-0 order-1 lg:order-2 lg:flex-1 lg:border-r lg:border-border">
+          <div className="flex items-center gap-1 px-3 shrink-0 h-8 border-b border-border bg-card/40">
+            {(["price", "depth"] as const).map((v) => (
+              <button
+                key={v}
+                type="button"
+                onClick={() => setChartView(v)}
+                className={`px-2.5 py-1 text-[11px] font-medium rounded transition-colors ${chartView === v ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+              >
+                {v === "price" ? "Price" : "Depth Chart"}
+              </button>
+            ))}
+          </div>
           <div className={`h-[36vh] sm:h-[42vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[58vh]" : "lg:max-h-[52vh]"}`}>
-            <PriceChart symbol={symbol} />
+            {chartView === "price"
+              ? <PriceChart symbol={symbol} openOrders={orderRows} myTrades={myTrades} />
+              : <DepthChart bids={orderbook.bids} asks={orderbook.asks} />
+            }
           </div>
 
           {/* Bottom panel — desktop only (mobile renders it as a separate section below) */}
@@ -1507,20 +1515,6 @@ export default function Trade() {
         onOpenChange={(o) => !o && setFillsOrderId(null)}
       />
 
-      <SuccessModal
-        open={orderSuccess !== null}
-        onClose={() => setOrderSuccess(null)}
-        payload={orderSuccess}
-        onViewOrders={() => { window.location.href = window.location.origin + "/user/orders"; }}
-      />
-
-      <ErrorModal
-        open={orderError !== null}
-        onClose={() => setOrderError(null)}
-        kind="error"
-        title="Order Failed"
-        message={orderError ?? ""}
-      />
 
       {/* ── AI Trade Suggestion Dialog ───────────────────────────── */}
       <Dialog open={aiOpen} onOpenChange={setAiOpen}>

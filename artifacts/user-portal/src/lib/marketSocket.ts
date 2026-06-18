@@ -382,16 +382,31 @@ export function useRecentTrades(symbol?: string, max = 50, seedUrl?: string) {
     return () => { cancelled = true; };
   }, [symbol, max, seedUrl]);
 
-  // WS subscription merges live prints on top
+  // WS subscription merges live prints on top — batched via rAF to avoid
+  // per-trade React re-renders on busy markets.
   useEffect(() => {
     if (!symbol || !marketSocket) return;
-    return marketSocket.subscribe({ type: "trades", symbol }, (data: NormalizedTrade[]) => {
-      setTrades((prev) => {
-        if (Array.isArray(data) && data.length > 1) return data.slice(0, max);
-        const merged = [...(Array.isArray(data) ? data : [data]), ...prev];
-        return merged.slice(0, max);
-      });
+    const bufRef: { buf: NormalizedTrade[]; raf: number | null } = { buf: [], raf: null };
+    const flush = () => {
+      const snapshot = bufRef.buf.slice(0, max);
+      setTrades(snapshot);
+      bufRef.raf = null;
+    };
+    const unsub = marketSocket.subscribe({ type: "trades", symbol }, (data: NormalizedTrade[]) => {
+      const incoming = Array.isArray(data) ? data : [data];
+      if (incoming.length >= max) {
+        bufRef.buf = incoming.slice(0, max);
+      } else {
+        bufRef.buf = [...incoming, ...bufRef.buf].slice(0, max);
+      }
+      if (bufRef.raf === null) {
+        bufRef.raf = requestAnimationFrame(flush);
+      }
     });
+    return () => {
+      unsub?.();
+      if (bufRef.raf !== null) cancelAnimationFrame(bufRef.raf);
+    };
   }, [symbol, max]);
 
   return trades;
