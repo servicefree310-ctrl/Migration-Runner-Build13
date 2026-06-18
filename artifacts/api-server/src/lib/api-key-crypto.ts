@@ -113,7 +113,18 @@ export function verifySignature(secret: string, payload: string, signatureHex: s
 }
 
 // ---------- Permissions ----------
-export const VALID_PERMISSIONS = ["read", "trade", "withdraw"] as const;
+// "trade" kept for backward-compat with existing keys (implies spot_trade + futures_trade).
+export const VALID_PERMISSIONS = [
+  "read",         // view balances, orders, history, deposit address
+  "spot_trade",   // place / cancel spot orders
+  "futures_trade",// place / cancel futures orders
+  "withdraw",     // initiate crypto / INR withdrawals (requires 2FA at key creation)
+  "transfer",     // move funds between wallets (spot ↔ futures ↔ earn)
+  "ai_plan",      // subscribe / manage AI trading plans
+  "invest",       // manage auto-invest
+  "referral",     // view referral stats and tree
+  "trade",        // legacy alias — allows both spot_trade + futures_trade
+] as const;
 export type Permission = (typeof VALID_PERMISSIONS)[number];
 
 export function parsePermissions(raw: string): Permission[] {

@@ -5,3 +5,4 @@
 - [Wallet Ledger audit findings](ledger-audit.md) — 8 bugs fixed across Ledger.tsx and ledger.ts.
 - [Wallet + cross-page audit findings](wallet-crosspage-audit.md) — 17 bugs fixed across Wallet.tsx, INRPayments, Profile, Referrals, PriceAlerts, Support, SupportTickets, P2P, SupportChatWidget, KoinXTab.
 - [Bot engine wallet fix](bot-engine-wallet.md) — bot trades now debit/credit real user wallets; balance pre-flight on START.
+- [API v1 HMAC system](api-v1-hmac.md) — CSRF bypass needed in app.ts for X-ZBX-APIKEY+X-ZBX-SIGN headers on write endpoints.

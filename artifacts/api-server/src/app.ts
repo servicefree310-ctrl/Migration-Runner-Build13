@@ -142,6 +142,13 @@ function originGuard(req: Request, res: Response, next: NextFunction): void {
     next();
     return;
   }
+  // HMAC-signed API key requests (X-ZBX-APIKEY + X-ZBX-SIGN) are CSRF-immune:
+  // the HMAC signature cannot be forged by a cross-site attacker, and these
+  // headers cannot be auto-sent by a browser HTML form or cross-site script.
+  if (req.headers["x-zbx-apikey"] && req.headers["x-zbx-sign"]) {
+    next();
+    return;
+  }
   const origin = req.headers.origin;
   if (origin) {
     if (isOriginAllowed(origin)) {
