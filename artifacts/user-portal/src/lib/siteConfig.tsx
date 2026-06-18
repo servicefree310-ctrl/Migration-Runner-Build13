@@ -130,9 +130,16 @@ const DEFAULT_FOOTER: FooterConfig = {
         { label: "Help centre",        href: "/help" },
         { label: "Submit a request",   href: "/support" },
         { label: "Fee schedule",       href: "/fees" },
-        { label: "API documentation",  href: "/api-docs" },
-        { label: "System status",      href: "/status" },
         { label: "Tutorials",          href: "/tutorials" },
+      ],
+    },
+    {
+      title: "Developers",
+      links: [
+        { label: "API documentation",  href: "/api-docs" },
+        { label: "API status",         href: "/api-status" },
+        { label: "System status",      href: "/status" },
+        { label: "Changelog",          href: "/announcements" },
       ],
     },
     {

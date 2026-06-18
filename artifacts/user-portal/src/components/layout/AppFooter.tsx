@@ -193,7 +193,7 @@ export function AppFooter() {
           </div>
 
           {/* Link columns */}
-          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-4 gap-8">
+          <div className="lg:col-span-8 grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-8">
             {footer.columns.map((col) => (
               <div key={col.title} className="space-y-4">
                 <h4 className="text-xs font-bold uppercase tracking-widest text-foreground/60">
@@ -285,6 +285,8 @@ export function AppFooter() {
               All systems operational
             </span>
             <a href="/status" className="hover:text-foreground transition-colors">Status</a>
+            <a href="/api-status" className="hover:text-foreground transition-colors">API Status</a>
+            <a href="/api-docs" className="hover:text-foreground transition-colors">API Docs</a>
             <span className="inline-flex items-center gap-1">
               <Globe2 className="h-3 w-3" />
               English (IN)
