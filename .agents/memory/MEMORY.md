@@ -1,1 +1,2 @@
 - [Spot+Futures audit findings](spot-futures-audit.md) — 10 bugs found and fixed across matching engine, orders API, Trade.tsx, Futures.tsx.
+- [ProDashboard audit findings](prodashboard-audit.md) — 4 bugs fixed in dashboard (navigation, INR pairs excluded, broken trade links, alert label).

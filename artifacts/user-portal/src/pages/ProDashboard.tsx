@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { Link } from "wouter";
+import { Link, useLocation } from "wouter";
 import { get } from "@/lib/api";
 import {
   TrendingUp, TrendingDown, Wallet, Bell, Activity, Zap,
@@ -14,7 +14,9 @@ import { SectionCard } from "@/components/premium/SectionCard";
 import { PremiumStatCard } from "@/components/premium/PremiumStatCard";
 
 type Coin = {
-  symbol: string;
+  symbol: string;      // base asset, e.g. "BTC"
+  pairSymbol: string;  // full pair, e.g. "BTC/USDT" or "BTC/INR"
+  quoteCcy: string;    // quote currency, e.g. "USDT" or "INR"
   name: string;
   icon: string | null;
   currentPrice: number;
@@ -24,10 +26,15 @@ type Coin = {
   isHot: boolean;
 };
 
-/** Minimum quote-volume (USDT) to be considered a liquid market */
-const MIN_LIQUID_VOL = 5_000;
+/** Minimum quote-volume to be considered liquid — per quote currency */
+const MIN_LIQUID_VOL: Record<string, number> = {
+  USDT: 5_000,
+  INR:  400_000,  // ≈ 5 000 USD at ~80 INR/USD
+};
 
 export default function ProDashboard() {
+  const [, navigate] = useLocation();
+
   /* ── portfolio summary ──────────────────────────────────── */
   const { data: summary } = useQuery({
     queryKey: ["/portfolio/analytics/summary"],
@@ -91,28 +98,34 @@ export default function ProDashboard() {
     const map = new Map<string, { name: string; icon: string | null }>();
     const list = Array.isArray(currencyList) ? currencyList : [];
     for (const c of list) {
-      if (c?.currency) map.set(String(c.currency), { name: c.name ?? c.currency, icon: c.icon ?? null });
+      // /finance/currency returns { currency: "BTC", name: "Bitcoin", ... }
+      const key = c?.currency ?? c?.symbol;
+      if (key) map.set(String(key), { name: c.name ?? key, icon: c.icon ?? null });
     }
     return map;
   }, [currencyList]);
 
-  /* ── derived: USDT coins with live price ────────────────── */
+  /* ── derived: USDT + INR pairs with live price ──────────── */
   const coins: Coin[] = useMemo(() => {
     if (!Array.isArray(marketsRaw)) return [];
     return marketsRaw
-      .filter((m) => m && typeof m.symbol === "string" && m.symbol.endsWith("/USDT"))
+      .filter((m) => m && typeof m.symbol === "string" && /\/(USDT|INR)$/.test(m.symbol))
       .map((m) => {
-        const sym = String(m.currency ?? m.symbol.split("/")[0] ?? "");
+        const parts = m.symbol.split("/");
+        const sym      = String(parts[0] ?? "");
+        const quoteCcy = String(parts[1] ?? "USDT");
         const meta = coinMeta.get(sym);
         return {
-          symbol:     sym,
-          name:       meta?.name ?? sym,
-          icon:       meta?.icon ?? null,
+          symbol:       sym,
+          pairSymbol:   m.symbol,
+          quoteCcy,
+          name:         meta?.name ?? sym,
+          icon:         meta?.icon ?? null,
           currentPrice: Number(m.price ?? m.last ?? 0),
-          change24h:  Number(m.change ?? m.changePercent ?? 0),
-          volume24h:  Number(m.quoteVolume ?? m.baseVolume ?? 0),
-          isTrending: Boolean(m.isTrending),
-          isHot:      Boolean(m.isHot),
+          change24h:    Number(m.change ?? m.changePercent ?? 0),
+          volume24h:    Number(m.quoteVolume ?? m.baseVolume ?? 0),
+          isTrending:   Boolean(m.isTrending),
+          isHot:        Boolean(m.isHot),
         };
       })
       .filter((c) => c.symbol && c.currentPrice > 0);
@@ -124,11 +137,11 @@ export default function ProDashboard() {
     [coins],
   );
 
-  /* ── movers: liquid coins only, sorted by |change| ──────── */
+  /* ── movers: liquid pairs only, sorted by |change| ──────── */
   const movers = useMemo(
     () =>
       [...coins]
-        .filter((c) => c.volume24h >= MIN_LIQUID_VOL)
+        .filter((c) => c.volume24h >= (MIN_LIQUID_VOL[c.quoteCcy] ?? MIN_LIQUID_VOL.USDT))
         .sort((a, b) => Math.abs(b.change24h) - Math.abs(a.change24h))
         .slice(0, 6),
     [coins],
@@ -184,7 +197,7 @@ export default function ProDashboard() {
           value={String(openOrdersCount)}
           icon={ClipboardList}
           hint={openOrdersCount > 0 ? "Tap Orders to manage" : "No pending orders"}
-          onClick={() => { window.location.href = "/user/orders"; }}
+          onClick={() => navigate("/orders")}
         />
         <PremiumStatCard
           title="Price alerts"
@@ -210,13 +223,17 @@ export default function ProDashboard() {
               ) : movers.map((c) => {
                 const ch = c.change24h;
                 const px = c.currentPrice;
+                const pricePrefix = c.quoteCcy === "INR" ? "₹" : "";
                 return (
-                  <Link key={c.symbol} href={`/trade/${encodeSymbol(c.symbol + "/USDT")}`}
+                  <Link key={c.pairSymbol} href={`/trade/${encodeSymbol(c.pairSymbol)}`}
                     className="rounded-lg border border-border bg-card/40 p-3 hover:border-primary/40 transition-colors">
                     <div className="flex items-center justify-between gap-1">
                       <div className="flex items-center gap-1.5 min-w-0">
                         <CoinAvatar symbol={c.symbol} icon={c.icon} size="sm" />
-                        <span className="font-bold text-xs shrink-0">{c.symbol}</span>
+                        <div className="min-w-0">
+                          <span className="font-bold text-xs shrink-0">{c.symbol}</span>
+                          <span className="text-[9px] text-muted-foreground ml-1">/{c.quoteCcy}</span>
+                        </div>
                       </div>
                       <span className={`text-[11px] font-mono font-bold inline-flex items-center shrink-0 ${ch >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {ch >= 0 ? <TrendingUp className="h-3 w-3 mr-0.5" /> : <TrendingDown className="h-3 w-3 mr-0.5" />}
@@ -224,7 +241,7 @@ export default function ProDashboard() {
                       </span>
                     </div>
                     <div className="text-[11px] text-muted-foreground font-mono mt-1">
-                      {px.toLocaleString(undefined, { maximumFractionDigits: px < 1 ? 6 : 2 })} USDT
+                      {pricePrefix}{px.toLocaleString(undefined, { maximumFractionDigits: px < 1 ? 6 : 2 })} {!pricePrefix && c.quoteCcy}
                     </div>
                     <div className="flex gap-1 mt-1">
                       {c.isHot      && <Badge variant="outline" className="text-[9px] px-1 py-0 h-4 border-amber-500/40 text-amber-400">🔥 Hot</Badge>}
@@ -239,7 +256,7 @@ export default function ProDashboard() {
           {/* Top markets by volume */}
           <SectionCard
             title="Top markets"
-            description="Highest-volume USDT pairs — click any row to trade."
+            description="Highest-volume pairs — click any row to trade."
             actions={<Button asChild variant="ghost" size="sm"><Link href="/markets">View all <ArrowUpRight className="h-3 w-3 ml-1" /></Link></Button>}
           >
             <div className="space-y-0.5">
@@ -247,7 +264,7 @@ export default function ProDashboard() {
               <div className="flex items-center justify-between gap-2 px-2 py-1 text-[10px] text-muted-foreground uppercase tracking-wide">
                 <span>Asset</span>
                 <div className="flex items-center gap-6">
-                  <span className="hidden sm:block w-20 text-right">Volume (USDT)</span>
+                  <span className="hidden sm:block w-20 text-right">Volume</span>
                   <span className="w-20 text-right">Price</span>
                   <span className="w-12 text-right">24h</span>
                 </div>
@@ -255,34 +272,35 @@ export default function ProDashboard() {
               {top.length === 0 ? (
                 <div className="text-sm text-muted-foreground text-center py-6">No markets to show.</div>
               ) : top.map((c) => {
-                const ch = c.change24h;
-                const px = c.currentPrice;
+                const ch  = c.change24h;
+                const px  = c.currentPrice;
                 const vol = c.volume24h;
+                const isINR = c.quoteCcy === "INR";
+                const volPrefix = isINR ? "₹" : "$";
+                const volStr = vol >= 1_000_000
+                  ? `${volPrefix}${(vol / 1_000_000).toFixed(1)}M`
+                  : vol >= 1_000
+                  ? `${volPrefix}${(vol / 1_000).toFixed(0)}K`
+                  : `${volPrefix}${vol.toFixed(0)}`;
                 return (
-                  <Link key={c.symbol} href={`/trade/${encodeSymbol(c.symbol + "/USDT")}`}
+                  <Link key={c.pairSymbol} href={`/trade/${encodeSymbol(c.pairSymbol)}`}
                     className="flex items-center justify-between gap-2 px-2 py-2 rounded hover:bg-muted/30 transition-colors">
                     <div className="flex items-center gap-2 min-w-0">
                       <CoinAvatar symbol={c.symbol} icon={c.icon} />
                       <div className="min-w-0">
-                        <div className="font-bold text-xs">{c.symbol}</div>
-                        <div className="text-[10px] text-muted-foreground line-clamp-1">{c.name !== c.symbol ? c.name : "USDT pair"}</div>
+                        <div className="font-bold text-xs">{c.symbol}<span className="text-muted-foreground font-normal">/{c.quoteCcy}</span></div>
+                        <div className="text-[10px] text-muted-foreground line-clamp-1">{c.name !== c.symbol ? c.name : `${c.quoteCcy} pair`}</div>
                       </div>
                     </div>
                     <div className="flex items-center gap-4 sm:gap-6 shrink-0">
                       <div className="hidden sm:block w-20 text-right">
-                        <div className="font-mono text-[11px] text-muted-foreground">
-                          {vol >= 1_000_000
-                            ? `$${(vol / 1_000_000).toFixed(1)}M`
-                            : vol >= 1_000
-                            ? `$${(vol / 1_000).toFixed(0)}K`
-                            : `$${vol.toFixed(0)}`}
-                        </div>
+                        <div className="font-mono text-[11px] text-muted-foreground">{volStr}</div>
                       </div>
                       <div className="w-20 text-right">
                         <div className="font-mono text-sm font-bold">
-                          {px.toLocaleString(undefined, { maximumFractionDigits: px < 1 ? 6 : 2 })}
+                          {isINR ? "₹" : ""}{px.toLocaleString(undefined, { maximumFractionDigits: px < 1 ? 6 : 2 })}
                         </div>
-                        <div className="text-[10px] text-muted-foreground">USDT</div>
+                        <div className="text-[10px] text-muted-foreground">{c.quoteCcy}</div>
                       </div>
                       <div className={`w-12 text-right font-mono text-[11px] font-bold ${ch >= 0 ? "text-emerald-400" : "text-rose-400"}`}>
                         {ch >= 0 ? "+" : ""}{ch.toFixed(2)}%
@@ -401,7 +419,8 @@ export default function ProDashboard() {
                         <span className="font-bold">{a.coinSymbol}</span>
                       </div>
                       <span className="text-muted-foreground font-mono text-[11px]">
-                        {Number(a.targetPrice).toLocaleString(undefined, { maximumFractionDigits: 4 })} USDT
+                        {Number(a.targetPrice).toLocaleString(undefined, { maximumFractionDigits: 4 })}
+                        {" "}{a.quoteCurrency ?? a.quoteCcy ?? (a.pair?.split("/")?.[1]) ?? ""}
                       </span>
                     </div>
                   );
