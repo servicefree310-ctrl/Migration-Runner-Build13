@@ -27,7 +27,7 @@ type Entry = {
 };
 
 const cache = new Map<string, Entry>();
-const STALE_MS = 1500; // a touch under the 2s push cadence
+const STALE_MS = 800; // a touch under the 1s push cadence
 
 function keyOf(symbol: string, interval: string, limit: number) {
   return `${symbol}|${interval}|${limit}`;

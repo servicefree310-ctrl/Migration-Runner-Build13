@@ -18,10 +18,18 @@ type OBCallback = (symbol: string, data: OBData) => void;
 
 const listeners = new Set<OBCallback>();
 
+/** Last-known depth snapshot per symbol — used to seed new WS subscribers instantly. */
+const lastDepth = new Map<string, OBData>();
+
 /** Register a callback for every futures orderbook update. Returns unsub fn. */
 export function onFuturesOrderbook(cb: OBCallback): () => void {
   listeners.add(cb);
   return () => listeners.delete(cb);
+}
+
+/** Return the most-recently published depth snapshot for a symbol, or undefined. */
+export function getLastFuturesDepth(symbol: string): OBData | undefined {
+  return lastDepth.get(symbol);
 }
 
 // pairId → symbol and reverse maps (refreshed from DB every 5 min)
@@ -98,6 +106,7 @@ export async function startFuturesBridge(): Promise<void> {
     if (!symbol) return;
     let data: OBData;
     try { data = JSON.parse(message) as OBData; } catch { return; }
+    lastDepth.set(symbol, data);
     for (const cb of listeners) { try { cb(symbol, data); } catch {} }
   });
 

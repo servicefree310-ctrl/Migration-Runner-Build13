@@ -45,6 +45,7 @@ import {
 import {
   Dialog,
   DialogContent,
+  DialogDescription,
   DialogHeader,
   DialogTitle,
   DialogFooter,
@@ -1498,6 +1499,7 @@ export default function Futures() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-sm">Edit Stop Loss / Take Profit</DialogTitle>
+            <DialogDescription className="sr-only">Set stop-loss and take-profit prices for your position.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
             <div className="text-xs text-muted-foreground">
@@ -1558,6 +1560,7 @@ export default function Futures() {
         <DialogContent className="max-w-sm">
           <DialogHeader>
             <DialogTitle className="text-sm">Transfer to Futures Wallet</DialogTitle>
+            <DialogDescription className="sr-only">Move funds from your spot wallet to your futures wallet.</DialogDescription>
           </DialogHeader>
           <div className="space-y-3 py-1">
             <div className="text-xs text-muted-foreground">Move {quote} from your Spot wallet to your Futures wallet.</div>
@@ -1739,6 +1742,7 @@ function ClosePositionModal({
               <span>Close Position</span>
               <span className="text-[11px] font-normal text-muted-foreground">Reduce-Only</span>
             </DialogTitle>
+            <DialogDescription className="sr-only">Choose market or limit order to close your futures position. This is a reduce-only order.</DialogDescription>
           </DialogHeader>
 
           {/* ── Position Summary Card ── */}

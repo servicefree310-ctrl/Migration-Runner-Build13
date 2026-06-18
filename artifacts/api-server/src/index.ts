@@ -22,7 +22,7 @@ import { startStopOrderEngine } from "./lib/stop-order-engine";
 import { startP2PEngine } from "./lib/p2p-engine";
 import { startAICreditEngine } from "./lib/ai-credit-engine";
 import { restoreBooksOnBoot } from "./routes/futures";
-import { onFuturesOrderbook, startFuturesBridge, isFuturesPair, getPairIdBySymbol } from "./lib/futures-ws-bridge";
+import { onFuturesOrderbook, getLastFuturesDepth, startFuturesBridge, isFuturesPair, getPairIdBySymbol } from "./lib/futures-ws-bridge";
 import { initRedis, shutdownRedis } from "./lib/redis";
 import { seedCacheConfigs } from "./routes/redis-admin";
 import { warmAllCaches, startWarmupRefresh } from "./lib/cache-warmup";
@@ -183,7 +183,7 @@ wss.on("connection", (ws) => {
   // Per-connection cache for futures trade snapshots (2 s TTL) to avoid
   // hitting Postgres on every 1s price tick per subscribed pair.
   const futuresTradesCache = new Map<string, { ts: number; data: any[] }>();
-  const FUTURES_TRADES_TTL = 2000;
+  const FUTURES_TRADES_TTL = 800;
 
   // Push orderbook + trades for all subscribed symbols. Async so Redis I/O
   // doesn't block the price-tick loop.
@@ -259,7 +259,7 @@ wss.on("connection", (ws) => {
   const pushOhlcv = async (force = false) => {
     if (subs.ohlcvSymbols.size === 0) return;
     const now = Date.now();
-    if (!force && now - lastOhlcvPushTs < 2000) return;
+    if (!force && now - lastOhlcvPushTs < 1000) return;
     // In-flight coalescing: if a push is already running, mark dirty and
     // re-run once it completes. Prevents overlapping DB-bound work when
     // buildChart latency exceeds the throttle window.
@@ -376,8 +376,15 @@ wss.on("connection", (ws) => {
         }
       }
     } else if (type === "futures.orderbook") {
-      if (isSub) subs.futuresOBSymbols.add(symbol);
-      else subs.futuresOBSymbols.delete(symbol);
+      if (isSub) {
+        subs.futuresOBSymbols.add(symbol);
+        // Immediately seed the subscriber with the last-known depth so they
+        // don't stare at an empty book until the next matching-engine event.
+        const snap = getLastFuturesDepth(symbol);
+        if (snap) safeSend({ stream: `futures.orderbook:${symbol}`, data: snap });
+      } else {
+        subs.futuresOBSymbols.delete(symbol);
+      }
     }
   });
 
