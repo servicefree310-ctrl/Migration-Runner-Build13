@@ -69,6 +69,7 @@ import adminSeoRouter from "./admin-seo";
 import withdrawalWhitelistRouter from "./withdrawal-whitelist";
 import creatorRewardsRouter from "./creator-rewards";
 import autoInvestRouter from "./auto-invest";
+import adminAutoInvestRouter from "./admin-auto-invest";
 import { createReadStream, existsSync } from "node:fs";
 import { join, extname } from "node:path";
 import { requireAuth } from "../middlewares/auth";
@@ -154,6 +155,7 @@ router.use(adminSeoRouter);
 router.use(withdrawalWhitelistRouter);
 router.use(creatorRewardsRouter);
 router.use(autoInvestRouter);
+router.use(adminAutoInvestRouter);
 
 // ── KYC document file serve ────────────────────────────────────────────────
 // Serves files uploaded via POST /api/upload/kyc-document.

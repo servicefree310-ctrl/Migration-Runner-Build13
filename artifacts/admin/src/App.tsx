@@ -57,6 +57,7 @@ import BrokerConfigPage from "@/pages/broker-config";
 import InstrumentsAdminPage from "@/pages/instruments-admin";
 import BrokerApplicationsPage from "@/pages/broker-applications";
 import AITradingPlansPage from "@/pages/ai-trading-plans";
+import AutoInvestAdminPage from "@/pages/auto-invest-admin";
 import ExchangeSettingsPage from "@/pages/exchange-settings";
 import ReferralSettingsPage from "@/pages/referral-settings";
 import FeaturesPage from "@/pages/features";
@@ -147,6 +148,7 @@ function Protected() {
         <Route path="/crypto-withdrawals" component={CryptoWithdrawalsPage} />
         <Route path="/earn" component={EarnPage} />
         <Route path="/ai-trading-plans" component={AITradingPlansPage} />
+        <Route path="/auto-invest-admin" component={AutoInvestAdminPage} />
         <Route path="/banners" component={BannersPage} />
         <Route path="/referral-settings" component={ReferralSettingsPage} />
         <Route path="/promotions" component={PromotionsPage} />

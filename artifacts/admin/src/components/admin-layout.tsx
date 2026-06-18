@@ -123,6 +123,7 @@ const NAV_SECTIONS: NavSection[] = [
       { href: "/referral-settings",       label: "Referral Program",    icon: Gem,         roles: ["admin", "superadmin"] },
       { href: "/creator-rewards",         label: "Creator Rewards",     icon: Video,       roles: ["marketing", "admin", "superadmin"] },
       { href: "/ai-trading-plans",        label: "AI Trading Plans",    icon: Bot,         roles: ["admin", "superadmin"] },
+      { href: "/auto-invest-admin",       label: "Auto Invest",         icon: PiggyBank,   roles: ["admin", "superadmin"] },
       { href: "/team",                    label: "Team Members",        icon: Users,       roles: ["marketing", "admin", "superadmin"] },
       { href: "/company-media",           label: "Company Images",      icon: Building2,   roles: ["marketing", "admin", "superadmin"] },
       { href: "/banners",                 label: "Home Banners",        icon: Megaphone,   roles: ["marketing", "admin", "superadmin"] },
