@@ -423,7 +423,7 @@ export default function Wallet() {
                 </div>
               )}
             </div>
-            <div className="grid grid-cols-5 gap-2 sm:gap-3 lg:max-w-2xl w-full">
+            <div className="grid grid-cols-3 sm:grid-cols-6 gap-2 sm:gap-3 lg:max-w-2xl w-full">
               <Button
                 onClick={() => setDepositOpen({ currency: "USDT", type: "SPOT" })}
                 className="h-12 flex-col gap-0.5 bg-primary hover:bg-primary/90"
@@ -431,6 +431,14 @@ export default function Wallet() {
               >
                 <ArrowDownToLine className="h-4 w-4" />
                 <span className="text-xs font-semibold">Deposit</span>
+              </Button>
+              <Button
+                onClick={() => setLocation("/inr")}
+                className="h-12 flex-col gap-0.5 bg-emerald-600 hover:bg-emerald-700 text-white"
+                data-testid="button-add-inr"
+              >
+                <Building2 className="h-4 w-4" />
+                <span className="text-xs font-semibold">Add INR</span>
               </Button>
               <Button
                 onClick={() => handleWithdraw("USDT", "SPOT")}
@@ -475,7 +483,7 @@ export default function Wallet() {
           <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
             <BreakdownChip label="Spot" value={mask(fmtUsd(sumUsdByType(items, "SPOT", usdOf)))} icon={<Sparkles className="h-3.5 w-3.5" />} />
             <BreakdownChip label="Futures" value={mask(fmtUsd(sumUsdByType(items, "FUTURES", usdOf)))} icon={<TrendingUp className="h-3.5 w-3.5" />} />
-            <BreakdownChip label="Fiat (INR)" value={mask(fmtInr(sumByCurrency(items, "INR")))} icon={<Building2 className="h-3.5 w-3.5" />} />
+            <BreakdownChip label="Fiat (INR)" value={mask(fmtInr(sumByCurrency(items, "INR")))} icon={<Building2 className="h-3.5 w-3.5" />} onClick={() => setLocation("/inr")} />
             <BreakdownChip label="Assets" value={String(aggregated.filter(a => a.free + a.locked > 0).length)} icon={<WalletIcon className="h-3.5 w-3.5" />} />
           </div>
 
@@ -638,9 +646,13 @@ function sumByCurrency(items: WalletItem[], currency: string): number {
   return t;
 }
 
-function BreakdownChip({ label, value, icon }: { label: string; value: string; icon: React.ReactNode }) {
+function BreakdownChip({ label, value, icon, onClick }: { label: string; value: string; icon: React.ReactNode; onClick?: () => void }) {
   return (
-    <div className="rounded-xl border border-border bg-card/50 px-4 py-3">
+    <div
+      className={`rounded-xl border border-border bg-card/50 px-4 py-3 transition-colors ${onClick ? "cursor-pointer hover:border-amber-500/40 hover:bg-amber-500/5" : ""}`}
+      onClick={onClick}
+      role={onClick ? "button" : undefined}
+    >
       <div className="flex items-center gap-1.5 text-[11px] uppercase tracking-wider text-muted-foreground mb-1">
         {icon}
         {label}
@@ -1878,34 +1890,7 @@ function DepositDialog({
             </>
           ) : (
             /* ── INR Fiat panel ── */
-            <div className="space-y-4">
-              <div className="rounded-xl border border-border bg-muted/10 p-4 text-sm space-y-3">
-                <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-2">Bank Details</div>
-                {[
-                  { label: "Bank", value: "Zebvix Treasury" },
-                  { label: "Account No.", value: "7878 9090 1212" },
-                  { label: "IFSC", value: "CRYP0007878" },
-                  { label: "Account Type", value: "Current" },
-                ].map(r => (
-                  <div key={r.label} className="flex justify-between items-center py-1 border-b border-border/30 last:border-0">
-                    <span className="text-muted-foreground text-xs">{r.label}</span>
-                    <span className="font-mono text-xs font-medium">{r.value}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 p-3.5">
-                <div className="flex items-center gap-2 text-xs font-semibold text-amber-400 mb-1.5">
-                  <AlertCircle className="h-3.5 w-3.5" /> UPI / IMPS / NEFT
-                </div>
-                <div className="text-[11px] text-amber-300/80 space-y-1">
-                  <div>UPI ID: <span className="font-mono font-medium text-amber-200">deposit@zebvix</span></div>
-                  <div className="mt-1.5">Add your <strong className="text-amber-200">User ID</strong> in the payment note. Deposits are credited within 30 minutes after bank confirmation.</div>
-                </div>
-              </div>
-              <div className="rounded-xl border border-sky-500/20 bg-sky-500/8 p-3 text-[11px] text-sky-400/80">
-                1% TDS is deducted as per Indian tax regulations (Section 194S). Ensure the depositing account matches your KYC name.
-              </div>
-            </div>
+            <InrFiatPanel onClose={onClose} />
           )}
         </div>
 
@@ -1915,6 +1900,96 @@ function DepositDialog({
         </div>
       </DialogContent>
     </Dialog>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────
+// INR Fiat panel — shown inside DepositDialog when FIAT tab selected
+// ──────────────────────────────────────────────────────────────────
+function InrFiatPanel({ onClose }: { onClose: () => void }) {
+  const [, setLocation] = useLocation();
+  const [copiedField, setCopiedField] = useState<string | null>(null);
+
+  const bankQ = useQuery<{
+    upiId?: string; bankName?: string; accountNumber?: string;
+    ifscCode?: string; accountHolder?: string; note?: string;
+  }>({
+    queryKey: ["/payments/inr/bank-details"],
+    queryFn: () => get("/payments/inr/bank-details"),
+    staleTime: 5 * 60_000,
+  });
+  const bd = bankQ.data;
+
+  const copyField = async (text: string, key: string) => {
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopiedField(key);
+      setTimeout(() => setCopiedField(null), 2000);
+      toast.success("Copied!");
+    } catch {
+      toast.error("Copy failed");
+    }
+  };
+
+  const rows: [string, string][] = [
+    ["UPI ID",       bd?.upiId         ?? "zebvix@ybl"],
+    ["Bank",         bd?.bankName       ?? "—"],
+    ["Account No.",  bd?.accountNumber  ?? "—"],
+    ["IFSC",         bd?.ifscCode       ?? "—"],
+    ["Account Name", bd?.accountHolder  ?? "Zebvix Exchange Pvt Ltd"],
+  ];
+
+  return (
+    <div className="space-y-4">
+      {/* Payment info card */}
+      <div className="rounded-xl border border-border bg-muted/10 p-4 space-y-2">
+        <div className="text-xs font-semibold uppercase tracking-wider text-muted-foreground mb-3 flex items-center gap-1.5">
+          <Building2 className="h-3.5 w-3.5" /> Our Payment Details
+        </div>
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex items-center justify-between py-1.5 border-b border-border/30 last:border-0">
+            <span className="text-xs text-muted-foreground">{label}</span>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono font-medium">{value}</span>
+              <button
+                type="button"
+                onClick={() => copyField(value, label)}
+                className="text-muted-foreground hover:text-amber-400 transition-colors"
+              >
+                {copiedField === label
+                  ? <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
+                  : <Copy className="h-3.5 w-3.5" />}
+              </button>
+            </div>
+          </div>
+        ))}
+      </div>
+
+      {/* UPI tip */}
+      <div className="rounded-xl border border-amber-500/25 bg-amber-500/8 p-3.5">
+        <div className="flex items-center gap-2 text-xs font-semibold text-amber-400 mb-1.5">
+          <AlertCircle className="h-3.5 w-3.5" /> UPI / IMPS / NEFT / RTGS
+        </div>
+        <div className="text-[11px] text-amber-300/80 space-y-1">
+          <div>Pay to the UPI ID above, then submit your UTR/reference number in the INR Payments page.</div>
+          <div className="mt-1">Deposits are credited <strong className="text-amber-200">within 30 minutes</strong> after bank confirmation. Minimum: ₹100.</div>
+        </div>
+      </div>
+
+      {/* TDS notice */}
+      <div className="rounded-xl border border-sky-500/20 bg-sky-500/8 p-3 text-[11px] text-sky-400/80">
+        1% TDS is deducted as per Indian tax regulations (Section 194S). Ensure the depositing account matches your KYC name.
+      </div>
+
+      {/* CTA → full INR payments page */}
+      <Button
+        className="w-full gap-2 bg-emerald-600 hover:bg-emerald-700 text-white"
+        onClick={() => { onClose(); setLocation("/inr"); }}
+      >
+        <ArrowDownToLine className="h-4 w-4" />
+        Submit Deposit Request (INR Payments)
+      </Button>
+    </div>
   );
 }
 
