@@ -1659,7 +1659,7 @@ export default function Futures() {
 // ──────────────────────────────────────────────────────────────────
 // Close-position popover: Market or Limit
 // ──────────────────────────────────────────────────────────────────
-function ClosePositionPopover({
+function ClosePositionModal({
   p, sideStr, markPx, isClosing, onCloseMarket, onCloseLimit,
 }: {
   p: any; sideStr: string; markPx: number; isClosing: boolean;
@@ -1667,99 +1667,326 @@ function ClosePositionPopover({
   onCloseLimit: (p: any, price: number, qty: number) => void;
 }) {
   const [open, setOpen] = useState(false);
+  const [tab, setTab] = useState<"market" | "limit">("market");
   const [limitPrice, setLimitPrice] = useState("");
-  const [closeQty, setCloseQty] = useState("");
-  const size = Number(p.amount ?? p.size ?? p.qty ?? 0);
-  const closeSide = sideStr === "long" ? "Sell" : "Buy";
+  const [pct, setPct] = useState(100);
+
+  const isLong     = sideStr === "long";
+  const size       = Number(p.amount ?? p.size ?? p.qty ?? 0);
+  const entry      = Number(p.entryPrice ?? p.openPrice ?? 0);
+  const lev        = Number(p.leverage ?? 1);
+  const marginAmt  = Number(p.margin ?? (entry * size) / Math.max(lev, 1));
+  const curPnl     = Number(p.unrealisedPnl ?? p.unrealizedPnl ?? p.pnl ?? ((markPx - entry) * size * (isLong ? 1 : -1)));
+  const curRoe     = marginAmt > 0 ? (curPnl / marginAmt) * 100 : 0;
+  const closeSide  = isLong ? "Sell" : "Buy";
+  const quote      = String(p.symbol ?? "").split("/")[1] ?? "USDT";
+  const sym        = String(p.symbol ?? "");
+
+  const closeQty = size * (pct / 100);
+
+  const estPnlAt = (px: number, qty: number) =>
+    (px - entry) * qty * (isLong ? 1 : -1);
+
+  const mktPnl   = markPx > 0 ? estPnlAt(markPx, closeQty) : null;
+  const limPnl   = limitPrice && Number(limitPrice) > 0 ? estPnlAt(Number(limitPrice), closeQty) : null;
+
+  const pxDecimals = markPx > 1000 ? 2 : markPx > 1 ? 4 : 6;
+
+  const handleOpen = () => {
+    setLimitPrice(markPx > 0 ? markPx.toFixed(pxDecimals) : "");
+    setPct(100);
+    setTab("market");
+    setOpen(true);
+  };
 
   const handleMarket = () => {
-    onCloseMarket({ ...p, side: sideStr });
+    onCloseMarket({ ...p, side: sideStr, qty: closeQty });
     setOpen(false);
   };
 
   const handleLimit = () => {
     const px = parseFloat(limitPrice);
-    const qty = parseFloat(closeQty) || size;
-    if (!px || px <= 0 || qty <= 0) return;
-    onCloseLimit(p, px, qty);
+    if (!px || px <= 0 || closeQty <= 0) return;
+    onCloseLimit(p, px, closeQty);
     setOpen(false);
-    setLimitPrice("");
-    setCloseQty("");
   };
 
+  const QUICK = [25, 50, 75, 100] as const;
+
+  const pnlColor = (val: number | null) =>
+    val === null ? "text-muted-foreground" : val >= 0 ? "text-emerald-400" : "text-red-400";
+
+  const btnClass = isLong
+    ? "bg-red-500 hover:bg-red-600 text-white"
+    : "bg-emerald-500 hover:bg-emerald-600 text-white";
+
   return (
-    <Popover open={open} onOpenChange={setOpen}>
-      <PopoverTrigger asChild>
-        <button
-          className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50 flex items-center gap-0.5"
-          disabled={isClosing}
-          aria-label="Close position"
-        >
-          <X className="h-3 w-3" /> Close
-        </button>
-      </PopoverTrigger>
-      <PopoverContent className="w-60 p-3" align="end" side="left">
-        <div className="text-xs font-semibold mb-2 text-foreground">Close Position</div>
-        <div className="text-[10px] text-muted-foreground mb-2">
-          {sideStr.toUpperCase()} · {size.toFixed(4)} · {closeSide} to close
-        </div>
-        <Tabs defaultValue="market" className="w-full">
-          <TabsList className="h-7 w-full mb-2">
-            <TabsTrigger value="market" className="flex-1 text-xs h-6">Market</TabsTrigger>
-            <TabsTrigger value="limit" className="flex-1 text-xs h-6">Limit</TabsTrigger>
-          </TabsList>
+    <>
+      <button
+        className="text-destructive text-xs hover:bg-destructive/10 px-1.5 py-0.5 rounded disabled:opacity-50 flex items-center gap-0.5 border border-destructive/30 transition-colors"
+        disabled={isClosing}
+        onClick={handleOpen}
+        aria-label="Close position"
+      >
+        <X className="h-3 w-3" /> Close
+      </button>
 
-          <TabsContent value="market" className="space-y-2 mt-0">
-            <div className="text-[11px] text-muted-foreground">
-              Close all <span className="font-semibold text-foreground">{size.toFixed(4)}</span> at mark price&nbsp;
-              <span className="font-semibold text-foreground">{markPx > 0 ? markPx.toFixed(2) : "—"}</span>
-            </div>
-            <Button
-              size="sm" variant="destructive"
-              className="w-full h-7 text-xs"
-              onClick={handleMarket}
-              disabled={isClosing}
-            >
-              {isClosing ? "Closing…" : "Close at Market"}
-            </Button>
-          </TabsContent>
+      <Dialog open={open} onOpenChange={setOpen}>
+        <DialogContent className="max-w-md p-0 gap-0 overflow-hidden bg-background border border-border/80">
+          {/* ── Header ── */}
+          <DialogHeader className="px-5 pt-5 pb-3 border-b border-border/60">
+            <DialogTitle className="text-sm font-semibold flex items-center justify-between">
+              <span>Close Position</span>
+              <span className="text-[11px] font-normal text-muted-foreground">Reduce-Only</span>
+            </DialogTitle>
+          </DialogHeader>
 
-          <TabsContent value="limit" className="space-y-2 mt-0">
-            <div className="text-[11px] text-muted-foreground mb-1">
-              Reduce-only <span className="font-semibold text-foreground">{closeSide}</span> limit order
-            </div>
-            <div className="space-y-1.5">
-              <div>
-                <div className="text-[10px] text-muted-foreground mb-0.5">Price</div>
-                <Input
-                  type="number" placeholder={markPx > 0 ? markPx.toFixed(2) : "0.00"}
-                  value={limitPrice}
-                  onChange={(e) => setLimitPrice(e.target.value)}
-                  className="h-7 text-xs"
-                />
+          {/* ── Position Summary Card ── */}
+          <div className="mx-4 mt-4 rounded-lg bg-muted/20 border border-border/40 px-4 py-3">
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <span className="font-bold text-sm text-foreground">{sym}</span>
+                <span className="text-[10px] font-bold text-primary bg-primary/10 border border-primary/20 rounded px-1.5 py-0.5">{lev}×</span>
+                <span className={`text-[10px] font-bold px-2 py-0.5 rounded border ${
+                  isLong ? "text-emerald-400 bg-emerald-400/10 border-emerald-400/30"
+                         : "text-red-400 bg-red-400/10 border-red-400/30"
+                }`}>
+                  {isLong ? "▲ LONG" : "▼ SHORT"}
+                </span>
               </div>
-              <div>
-                <div className="text-[10px] text-muted-foreground mb-0.5">Qty <span className="opacity-60">(blank = full position)</span></div>
-                <Input
-                  type="number" placeholder={size.toFixed(4)}
-                  value={closeQty}
-                  onChange={(e) => setCloseQty(e.target.value)}
-                  className="h-7 text-xs"
-                />
+              <div className={`text-sm font-bold tabular-nums ${curPnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                {curPnl >= 0 ? "+" : ""}{curPnl.toFixed(2)} {quote}
               </div>
             </div>
-            <Button
-              size="sm"
-              className="w-full h-7 text-xs"
-              onClick={handleLimit}
-              disabled={!limitPrice || isClosing}
-            >
-              Place Limit Close
-            </Button>
-          </TabsContent>
-        </Tabs>
-      </PopoverContent>
-    </Popover>
+            <div className="grid grid-cols-3 gap-3 text-[11px]">
+              <div>
+                <div className="text-muted-foreground mb-0.5">Size</div>
+                <div className="font-mono font-semibold text-foreground">{size.toFixed(4)}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-0.5">Entry Price</div>
+                <div className="font-mono font-semibold text-foreground">{fmtNum(entry, pxDecimals)}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-0.5">Mark Price</div>
+                <div className="font-mono font-semibold text-foreground">{markPx > 0 ? fmtNum(markPx, pxDecimals) : "—"}</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-0.5">ROE%</div>
+                <div className={`font-mono font-semibold ${curRoe >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                  {curRoe >= 0 ? "+" : ""}{curRoe.toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-0.5">Direction</div>
+                <div className={`font-bold ${isLong ? "text-red-400" : "text-emerald-400"}`}>{closeSide} to Close</div>
+              </div>
+              <div>
+                <div className="text-muted-foreground mb-0.5">Margin</div>
+                <div className="font-mono font-semibold text-foreground">{fmtNum(marginAmt, 2)}</div>
+              </div>
+            </div>
+          </div>
+
+          {/* ── Order Type Tabs ── */}
+          <div className="px-4 mt-4">
+            <Tabs value={tab} onValueChange={(v) => setTab(v as "market" | "limit")}>
+              <TabsList className="w-full h-8 bg-muted/30 border border-border/40">
+                <TabsTrigger value="market" className="flex-1 text-xs h-7 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+                  Market
+                </TabsTrigger>
+                <TabsTrigger value="limit" className="flex-1 text-xs h-7 data-[state=active]:bg-background data-[state=active]:shadow-sm">
+                  Limit
+                </TabsTrigger>
+              </TabsList>
+
+              {/* ── Market Tab ── */}
+              <TabsContent value="market" className="mt-4 space-y-4">
+                {/* Quantity */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label className="text-xs text-muted-foreground">Close Amount</Label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-mono font-semibold text-foreground">{closeQty.toFixed(4)}</span>
+                      <span className="text-[10px] text-muted-foreground">/ {size.toFixed(4)}</span>
+                    </div>
+                  </div>
+                  <Slider
+                    value={[pct]}
+                    min={1} max={100} step={1}
+                    onValueChange={([v]) => setPct(v!)}
+                    className="mb-2"
+                  />
+                  <div className="flex gap-1.5">
+                    {QUICK.map((q) => (
+                      <button
+                        key={q}
+                        onClick={() => setPct(q)}
+                        className={`flex-1 h-7 text-xs rounded border transition-colors font-medium ${
+                          pct === q
+                            ? "bg-primary/15 border-primary/50 text-primary"
+                            : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+                        }`}
+                      >
+                        {q}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Est. Fill */}
+                <div className="rounded-lg bg-muted/20 border border-border/40 px-3 py-2.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Order Type</span>
+                    <span className="font-medium text-foreground">Market</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Direction</span>
+                    <span className={`font-bold ${isLong ? "text-red-400" : "text-emerald-400"}`}>{closeSide}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Est. Fill Price</span>
+                    <span className="font-mono text-foreground">{markPx > 0 ? fmtNum(markPx, pxDecimals) : "—"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Close Qty</span>
+                    <span className="font-mono text-foreground">{closeQty.toFixed(4)} ({pct}%)</span>
+                  </div>
+                  <div className="border-t border-border/40 pt-1.5 flex justify-between">
+                    <span className="text-muted-foreground">Est. PnL</span>
+                    <span className={`font-bold font-mono ${pnlColor(mktPnl)}`}>
+                      {mktPnl !== null
+                        ? `${mktPnl >= 0 ? "+" : ""}${mktPnl.toFixed(2)} ${quote}`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  className={`w-full h-10 font-bold text-sm ${btnClass}`}
+                  onClick={handleMarket}
+                  disabled={isClosing}
+                >
+                  {isClosing ? "Closing…" : `${closeSide} / Close at Market`}
+                </Button>
+              </TabsContent>
+
+              {/* ── Limit Tab ── */}
+              <TabsContent value="limit" className="mt-4 space-y-4">
+                {/* Price input */}
+                <div>
+                  <Label className="text-xs text-muted-foreground mb-1.5 block">Limit Price ({quote})</Label>
+                  <div className="relative">
+                    <Input
+                      type="number"
+                      value={limitPrice}
+                      onChange={(e) => setLimitPrice(e.target.value)}
+                      placeholder={markPx > 0 ? markPx.toFixed(pxDecimals) : "0.00"}
+                      className="h-10 text-sm pr-20 font-mono"
+                    />
+                    <button
+                      className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-primary hover:text-primary/80 font-medium border border-primary/30 rounded px-1.5 py-0.5"
+                      onClick={() => setLimitPrice(markPx > 0 ? markPx.toFixed(pxDecimals) : "")}
+                    >
+                      Mark
+                    </button>
+                  </div>
+                  {limitPrice && Number(limitPrice) > 0 && (
+                    <div className={`text-[10px] mt-1 ${
+                      isLong
+                        ? Number(limitPrice) < markPx ? "text-amber-400" : "text-emerald-400"
+                        : Number(limitPrice) > markPx ? "text-amber-400" : "text-emerald-400"
+                    }`}>
+                      {isLong
+                        ? Number(limitPrice) < markPx
+                          ? "⚠ Below mark — may not fill immediately"
+                          : "✓ Above mark — favourable limit"
+                        : Number(limitPrice) > markPx
+                          ? "⚠ Above mark — may not fill immediately"
+                          : "✓ Below mark — favourable limit"}
+                    </div>
+                  )}
+                </div>
+
+                {/* Quantity */}
+                <div>
+                  <div className="flex items-center justify-between mb-2">
+                    <Label className="text-xs text-muted-foreground">Close Amount</Label>
+                    <div className="flex items-center gap-1">
+                      <span className="text-xs font-mono font-semibold text-foreground">{closeQty.toFixed(4)}</span>
+                      <span className="text-[10px] text-muted-foreground">/ {size.toFixed(4)}</span>
+                    </div>
+                  </div>
+                  <Slider
+                    value={[pct]}
+                    min={1} max={100} step={1}
+                    onValueChange={([v]) => setPct(v!)}
+                    className="mb-2"
+                  />
+                  <div className="flex gap-1.5">
+                    {QUICK.map((q) => (
+                      <button
+                        key={q}
+                        onClick={() => setPct(q)}
+                        className={`flex-1 h-7 text-xs rounded border transition-colors font-medium ${
+                          pct === q
+                            ? "bg-primary/15 border-primary/50 text-primary"
+                            : "border-border/50 text-muted-foreground hover:border-border hover:text-foreground"
+                        }`}
+                      >
+                        {q}%
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                {/* Order summary */}
+                <div className="rounded-lg bg-muted/20 border border-border/40 px-3 py-2.5 space-y-1.5 text-xs">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Order Type</span>
+                    <span className="font-medium text-foreground">Limit · Reduce-Only</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Direction</span>
+                    <span className={`font-bold ${isLong ? "text-red-400" : "text-emerald-400"}`}>{closeSide}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Limit Price</span>
+                    <span className="font-mono text-foreground">{limitPrice || "—"}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Close Qty</span>
+                    <span className="font-mono text-foreground">{closeQty.toFixed(4)} ({pct}%)</span>
+                  </div>
+                  <div className="border-t border-border/40 pt-1.5 flex justify-between">
+                    <span className="text-muted-foreground">Est. PnL</span>
+                    <span className={`font-bold font-mono ${pnlColor(limPnl)}`}>
+                      {limPnl !== null
+                        ? `${limPnl >= 0 ? "+" : ""}${limPnl.toFixed(2)} ${quote}`
+                        : "—"}
+                    </span>
+                  </div>
+                </div>
+
+                <Button
+                  className={`w-full h-10 font-bold text-sm ${btnClass}`}
+                  onClick={handleLimit}
+                  disabled={!limitPrice || Number(limitPrice) <= 0 || isClosing}
+                >
+                  {isClosing ? "Placing…" : `Place ${closeSide} Limit Order`}
+                </Button>
+              </TabsContent>
+            </Tabs>
+          </div>
+
+          <div className="px-4 pb-4 mt-1">
+            <p className="text-[10px] text-muted-foreground/60 text-center">
+              Order will only reduce your existing {isLong ? "long" : "short"} position and will not open a new position.
+            </p>
+          </div>
+        </DialogContent>
+      </Dialog>
+    </>
   );
 }
 
@@ -1930,7 +2157,7 @@ function PositionsTable({
                   >
                     <Share2 className="h-3 w-3" />
                   </button>
-                  <ClosePositionPopover
+                  <ClosePositionModal
                     p={p}
                     sideStr={sideStr}
                     markPx={markPx}
