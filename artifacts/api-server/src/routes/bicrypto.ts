@@ -1217,9 +1217,13 @@ r.get("/finance/currency/:type", async (req, res): Promise<void> => {
   // Pull all networks once and group by coinId for efficiency
   const allNets = await db.select().from(networksTable).where(eq(networksTable.status, "active"));
   const byCoin = new Map<number, typeof allNets>();
+  const seenCoinChain = new Set<string>();
   for (const n of allNets) {
     if (action === "withdraw" && !n.withdrawEnabled) continue;
     if (action !== "withdraw" && !n.depositEnabled) continue;
+    const key = `${n.coinId}:${n.chain.toUpperCase()}`;
+    if (seenCoinChain.has(key)) continue;
+    seenCoinChain.add(key);
     const arr = byCoin.get(n.coinId) ?? [];
     arr.push(n);
     byCoin.set(n.coinId, arr);
@@ -1283,7 +1287,16 @@ r.get("/finance/currency/:type/:currency", async (req: any, res): Promise<void> 
   const nets = await db.select().from(networksTable).where(
     and(eq(networksTable.coinId, c.id), eq(networksTable.status, "active")),
   );
-  const filtered = nets.filter(n =>
+  // Deduplicate by chain: DB may have duplicate rows (same coin+chain, different ids).
+  // Keep the row with the lowest id per chain so deterministic ordering is preserved.
+  const seenChains = new Set<string>();
+  const uniqueNets = nets.filter(n => {
+    const key = n.chain.toUpperCase();
+    if (seenChains.has(key)) return false;
+    seenChains.add(key);
+    return true;
+  });
+  const filtered = uniqueNets.filter(n =>
     action === "withdraw" ? n.withdrawEnabled : n.depositEnabled,
   );
 

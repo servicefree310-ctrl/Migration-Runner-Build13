@@ -1420,9 +1420,16 @@ function DepositDialog({
     refetchOnReconnect: false,
   });
 
-  const networks: NetworkRow[] = (detailsQ.data?.networks ?? []).filter(
-    n => !["TRX","TRON","TRC20"].includes(n.chain.toUpperCase()) && n.name.toUpperCase() !== "TRC20",
-  );
+  const networks: NetworkRow[] = (() => {
+    const seen = new Set<string>();
+    return (detailsQ.data?.networks ?? []).filter(n => {
+      if (["TRX","TRON","TRC20"].includes(n.chain.toUpperCase()) || n.name.toUpperCase() === "TRC20") return false;
+      const key = n.chain.toUpperCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })();
 
   useEffect(() => {
     if (networks.length > 0) {
@@ -1958,7 +1965,15 @@ function WithdrawDialog({
     enabled: open && mode === "CRYPTO" && !!currency,
     retry: 1,
   });
-  const networks = detailsQ.data?.networks ?? [];
+  const networks = (() => {
+    const seen = new Set<string>();
+    return (detailsQ.data?.networks ?? []).filter(n => {
+      const key = n.chain.toUpperCase();
+      if (seen.has(key)) return false;
+      seen.add(key);
+      return true;
+    });
+  })();
   const activeNet = networks.find(n => n.chain.toUpperCase() === network.toUpperCase()) || networks[0];
   useEffect(() => {
     if (networks.length > 0 && !networks.find(n => n.chain.toUpperCase() === network.toUpperCase())) {
@@ -2096,7 +2111,16 @@ function WithdrawDialog({
 
         <div className="px-6 py-5 space-y-5 max-h-[76vh] overflow-y-auto">
           {/* Mode tabs */}
-          <Tabs value={mode} onValueChange={(v) => { setMode(v as any); setAddress(""); setMemo(""); setAmount(""); }}>
+          <Tabs value={mode} onValueChange={(v) => {
+            const next = v as "CRYPTO" | "FIAT";
+            setMode(next);
+            setAddress("");
+            setMemo("");
+            setAmount("");
+            setNetwork("");
+            if (next === "FIAT") setCurrency("INR");
+            else if (next === "CRYPTO") setCurrency(cryptoCurrencies[0] ?? initialCurrency);
+          }}>
             <TabsList className="grid grid-cols-2 w-full h-9">
               <TabsTrigger value="CRYPTO" className="text-xs font-medium" data-testid="tab-withdraw-crypto">Crypto</TabsTrigger>
               <TabsTrigger value="FIAT" className="text-xs font-medium" data-testid="tab-withdraw-fiat">INR (Fiat)</TabsTrigger>
