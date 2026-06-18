@@ -191,6 +191,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
   const priceLineRef    = useRef<IPriceLine | null>(null);
   const lastTimeRef     = useRef<number>(0);
   const candlesRef      = useRef<Candle[]>([]);
+  const atRightEdgeRef  = useRef<boolean>(true); // track if user has scrolled away from latest bar
 
   // ── Drawing state ─────────────────────────────────────────────
   const [drawTool, setDrawTool]   = useState<DrawTool>("cursor");
@@ -272,7 +273,21 @@ export function PriceChart({ symbol }: { symbol: string }) {
       autoSize: true,
     });
     chartRef.current = chart;
+
+    // Track whether user is at the right edge so live updates can auto-scroll
+    const onRangeChange = () => {
+      try {
+        const range = chart.timeScale().getVisibleLogicalRange();
+        if (!range) return;
+        const total = candlesRef.current.length;
+        // "at right edge" = rightmost visible bar is within 5 bars of the latest candle
+        atRightEdgeRef.current = range.to >= total - 5;
+      } catch { /* */ }
+    };
+    chart.timeScale().subscribeVisibleLogicalRangeChange(onRangeChange);
+
     return () => {
+      try { chart.timeScale().unsubscribeVisibleLogicalRangeChange(onRangeChange); } catch { /* */ }
       try { chart.remove(); } catch { /* */ }
       chartRef.current   = null;
       mainSeriesRef.current  = null;
@@ -791,6 +806,10 @@ export function PriceChart({ symbol }: { symbol: string }) {
       } catch (err) {
         console.warn("chart update skipped", err);
       }
+    }
+    // Auto-scroll to latest bar only if user hasn't manually panned away
+    if (atRightEdgeRef.current) {
+      try { chartRef.current?.timeScale().scrollToRealTime(); } catch { /* */ }
     }
   }, [liveCandles, seedLoaded, kind]); // eslint-disable-line react-hooks/exhaustive-deps
 
