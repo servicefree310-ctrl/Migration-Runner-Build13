@@ -29,6 +29,12 @@ async function getInrWallet(userId: number) {
   const [coin] = await db.select({ id: coinsTable.id }).from(coinsTable)
     .where(eq(coinsTable.symbol, "INR")).limit(1);
   if (!coin) return null;
+
+  // Auto-create the INR fiat wallet on first access (idempotent)
+  await db.insert(walletsTable)
+    .values({ userId, coinId: coin.id, walletType: "inr", balance: "0", locked: "0" })
+    .onConflictDoNothing();
+
   const [w] = await db.select().from(walletsTable)
     .where(and(eq(walletsTable.userId, userId), eq(walletsTable.coinId, coin.id), eq(walletsTable.walletType, "inr")))
     .limit(1);

@@ -483,7 +483,16 @@ export default function Wallet() {
           <div className="mt-6 grid grid-cols-2 sm:grid-cols-4 gap-3">
             <BreakdownChip label="Spot" value={mask(fmtUsd(sumUsdByType(items, "SPOT", usdOf)))} icon={<Sparkles className="h-3.5 w-3.5" />} />
             <BreakdownChip label="Futures" value={mask(fmtUsd(sumUsdByType(items, "FUTURES", usdOf)))} icon={<TrendingUp className="h-3.5 w-3.5" />} />
-            <BreakdownChip label="Fiat (INR)" value={mask(fmtInr(sumByCurrency(items, "INR")))} icon={<Building2 className="h-3.5 w-3.5" />} onClick={() => setLocation("/inr")} />
+            <BreakdownChip
+              label="Fiat (INR)"
+              value={mask(fmtInr(
+                items
+                  .filter(w => w.type === "FIAT" && w.currency.toUpperCase() === "INR")
+                  .reduce((s, w) => s + (Number(w.balance) || 0) + (Number(w.inOrder) || 0), 0)
+              ))}
+              icon={<Building2 className="h-3.5 w-3.5" />}
+              onClick={() => setLocation("/inr")}
+            />
             <BreakdownChip label="Assets" value={String(aggregated.filter(a => a.free + a.locked > 0).length)} icon={<WalletIcon className="h-3.5 w-3.5" />} />
           </div>
 
