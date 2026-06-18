@@ -1558,7 +1558,7 @@ function DepositDialog({
                         const isEvm = isEvmChain(net.chain);
                         return (
                           <button
-                            key={net.chain}
+                            key={net.id}
                             onClick={() => setSelectedChain(net.chain)}
                             className={`w-full text-left rounded-xl border p-3.5 transition-all duration-150 ${
                               isActive

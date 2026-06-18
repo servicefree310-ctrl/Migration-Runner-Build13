@@ -395,6 +395,493 @@ export interface P2pResolveDisputeInput {
   notes: string;
 }
 
+export interface RegisterInput {
+  email: string;
+  /** @minLength 8 */
+  password: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  referralCode?: string;
+}
+
+export interface LoginInput {
+  email: string;
+  password: string;
+}
+
+export interface User {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  status: string;
+  kycLevel?: number;
+  vipTier?: number;
+  referralCode?: string;
+  createdAt?: string;
+}
+
+export interface AuthResponse {
+  user?: User;
+  requires2fa?: boolean;
+  /** JWT Bearer token (Flutter clients only) */
+  token?: string;
+}
+
+export type OrderSide = typeof OrderSide[keyof typeof OrderSide];
+
+
+export const OrderSide = {
+  buy: 'buy',
+  sell: 'sell',
+} as const;
+
+export type OrderType = typeof OrderType[keyof typeof OrderType];
+
+
+export const OrderType = {
+  limit: 'limit',
+  market: 'market',
+  stop_market: 'stop_market',
+  post_only: 'post_only',
+} as const;
+
+export type OrderStatus = typeof OrderStatus[keyof typeof OrderStatus];
+
+
+export const OrderStatus = {
+  open: 'open',
+  partial: 'partial',
+  filled: 'filled',
+  cancelled: 'cancelled',
+  partial_cancelled: 'partial_cancelled',
+  pending_trigger: 'pending_trigger',
+  rejected: 'rejected',
+} as const;
+
+export interface Order {
+  id: number;
+  userId: number;
+  pairId: number;
+  side: OrderSide;
+  type: OrderType;
+  qty: string;
+  price?: string | null;
+  filledQty: string;
+  status: OrderStatus;
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+export type PlaceOrderInputSide = typeof PlaceOrderInputSide[keyof typeof PlaceOrderInputSide];
+
+
+export const PlaceOrderInputSide = {
+  buy: 'buy',
+  sell: 'sell',
+} as const;
+
+export type PlaceOrderInputType = typeof PlaceOrderInputType[keyof typeof PlaceOrderInputType];
+
+
+export const PlaceOrderInputType = {
+  limit: 'limit',
+  market: 'market',
+  stop_market: 'stop_market',
+  post_only: 'post_only',
+} as const;
+
+export interface PlaceOrderInput {
+  /** @minimum 1 */
+  pairId: number;
+  side: PlaceOrderInputSide;
+  type: PlaceOrderInputType;
+  /** @exclusiveMinimum 0 */
+  qty: number;
+  /**
+     * Required for limit / post_only orders
+     * @exclusiveMinimum 0
+     */
+  price?: number;
+  /**
+     * Required for stop_market orders
+     * @exclusiveMinimum 0
+     */
+  stopPrice?: number;
+}
+
+export interface Fill {
+  id: number;
+  orderId: number;
+  price: string;
+  qty: string;
+  fee: string;
+  createdAt?: string;
+}
+
+export type FuturesOrderSide = typeof FuturesOrderSide[keyof typeof FuturesOrderSide];
+
+
+export const FuturesOrderSide = {
+  buy: 'buy',
+  sell: 'sell',
+} as const;
+
+export interface FuturesOrder {
+  /** uid or numeric id */
+  id?: string;
+  type?: string;
+  side?: FuturesOrderSide;
+  amount?: string;
+  price?: string | null;
+  leverage?: number;
+  status?: string;
+  symbol?: string;
+  createdAt?: string;
+}
+
+export type PlaceFuturesOrderInputType = typeof PlaceFuturesOrderInputType[keyof typeof PlaceFuturesOrderInputType];
+
+
+export const PlaceFuturesOrderInputType = {
+  limit: 'limit',
+  market: 'market',
+} as const;
+
+export type PlaceFuturesOrderInputSide = typeof PlaceFuturesOrderInputSide[keyof typeof PlaceFuturesOrderInputSide];
+
+
+export const PlaceFuturesOrderInputSide = {
+  buy: 'buy',
+  sell: 'sell',
+} as const;
+
+export interface PlaceFuturesOrderInput {
+  /** Quote currency symbol (e.g. USDT) */
+  currency: string;
+  /** Base asset symbol (e.g. BTC) */
+  pair: string;
+  type?: PlaceFuturesOrderInputType;
+  side: PlaceFuturesOrderInputSide;
+  /** @exclusiveMinimum 0 */
+  amount: number;
+  /**
+     * Required for limit orders
+     * @exclusiveMinimum 0
+     */
+  price?: number;
+  /**
+     * @minimum 1
+     * @maximum 125
+     */
+  leverage?: number;
+  reduceOnly?: boolean;
+  /** @exclusiveMinimum 0 */
+  stopLossPrice?: number;
+  /** @exclusiveMinimum 0 */
+  takeProfitPrice?: number;
+}
+
+export type FuturesPositionSide = typeof FuturesPositionSide[keyof typeof FuturesPositionSide];
+
+
+export const FuturesPositionSide = {
+  buy: 'buy',
+  sell: 'sell',
+} as const;
+
+export interface FuturesPosition {
+  id?: string;
+  symbol?: string;
+  side?: FuturesPositionSide;
+  qty?: string;
+  entryPrice?: string;
+  markPrice?: string;
+  leverage?: number;
+  unrealizedPnl?: string;
+  liquidationPrice?: string;
+  marginAmount?: string;
+  status?: string;
+}
+
+export type PriceAlertCondition = typeof PriceAlertCondition[keyof typeof PriceAlertCondition];
+
+
+export const PriceAlertCondition = {
+  above: 'above',
+  below: 'below',
+} as const;
+
+export type PriceAlertStatus = typeof PriceAlertStatus[keyof typeof PriceAlertStatus];
+
+
+export const PriceAlertStatus = {
+  active: 'active',
+  triggered: 'triggered',
+  disabled: 'disabled',
+} as const;
+
+export interface PriceAlert {
+  id: number;
+  userId: number;
+  coinSymbol: string;
+  condition: PriceAlertCondition;
+  targetPrice: string;
+  status: PriceAlertStatus;
+  note?: string | null;
+  createdAt?: string;
+}
+
+export type CreatePriceAlertInputCondition = typeof CreatePriceAlertInputCondition[keyof typeof CreatePriceAlertInputCondition];
+
+
+export const CreatePriceAlertInputCondition = {
+  above: 'above',
+  below: 'below',
+} as const;
+
+export interface CreatePriceAlertInput {
+  /**
+     * Coin symbol e.g. BTC
+     * @minLength 1
+     * @maxLength 20
+     */
+  symbol: string;
+  condition: CreatePriceAlertInputCondition;
+  /** @exclusiveMinimum 0 */
+  targetPrice: number;
+  /** @maxLength 200 */
+  note?: string;
+}
+
+export type UpdatePriceAlertInputCondition = typeof UpdatePriceAlertInputCondition[keyof typeof UpdatePriceAlertInputCondition];
+
+
+export const UpdatePriceAlertInputCondition = {
+  above: 'above',
+  below: 'below',
+} as const;
+
+export interface UpdatePriceAlertInput {
+  /** @exclusiveMinimum 0 */
+  targetPrice?: number;
+  condition?: UpdatePriceAlertInputCondition;
+  /** @maxLength 200 */
+  note?: string | null;
+}
+
+export interface DepositAddress {
+  address: string;
+  memo?: string | null;
+  networkId: number;
+  coinId: number;
+  status: string;
+}
+
+export type NetworkStatus = typeof NetworkStatus[keyof typeof NetworkStatus];
+
+
+export const NetworkStatus = {
+  active: 'active',
+  maintenance: 'maintenance',
+  inactive: 'inactive',
+} as const;
+
+export interface Network {
+  id: number;
+  coinId: number;
+  name: string;
+  chain: string;
+  contractAddress?: string | null;
+  minDeposit?: string;
+  minWithdrawal?: string;
+  withdrawalFee?: string;
+  status: NetworkStatus;
+  confirmations?: number;
+}
+
+export interface EarnProduct {
+  id: number;
+  coinId: number;
+  name: string;
+  apy: string;
+  minAmount: string;
+  lockDays?: number;
+  status: string;
+}
+
+export interface EarnPosition {
+  id: number;
+  userId: number;
+  productId: number;
+  amount: string;
+  interestEarned?: string;
+  status: string;
+  startDate?: string;
+  endDate?: string | null;
+}
+
+export type CreateCoinInputType = typeof CreateCoinInputType[keyof typeof CreateCoinInputType];
+
+
+export const CreateCoinInputType = {
+  crypto: 'crypto',
+  fiat: 'fiat',
+  stablecoin: 'stablecoin',
+  token: 'token',
+} as const;
+
+export type CreateCoinInputStatus = typeof CreateCoinInputStatus[keyof typeof CreateCoinInputStatus];
+
+
+export const CreateCoinInputStatus = {
+  active: 'active',
+  inactive: 'inactive',
+  delisted: 'delisted',
+} as const;
+
+export type CreateCoinInputPriceSource = typeof CreateCoinInputPriceSource[keyof typeof CreateCoinInputPriceSource];
+
+
+export const CreateCoinInputPriceSource = {
+  binance: 'binance',
+  manual: 'manual',
+  coingecko: 'coingecko',
+} as const;
+
+export interface CreateCoinInput {
+  /**
+     * @minLength 1
+     * @maxLength 20
+     */
+  symbol: string;
+  /**
+     * @minLength 1
+     * @maxLength 100
+     */
+  name: string;
+  type?: CreateCoinInputType;
+  /**
+     * @minimum 0
+     * @maximum 18
+     */
+  decimals?: number;
+  logoUrl?: string | null;
+  /** @maxLength 2000 */
+  description?: string | null;
+  status?: CreateCoinInputStatus;
+  isListed?: boolean;
+  priceSource?: CreateCoinInputPriceSource;
+  /** @maxLength 20 */
+  binanceSymbol?: string | null;
+  /** @minimum 0 */
+  manualPrice?: number | null;
+}
+
+export interface Pair {
+  id: number;
+  symbol: string;
+  baseCoinId: number;
+  quoteCoinId: number;
+  status: string;
+  tradingEnabled?: boolean;
+  futuresEnabled?: boolean;
+  minQty?: string;
+  takerFee?: string;
+  makerFee?: string;
+}
+
+export type CreatePairInputStatus = typeof CreatePairInputStatus[keyof typeof CreatePairInputStatus];
+
+
+export const CreatePairInputStatus = {
+  active: 'active',
+  inactive: 'inactive',
+  delisted: 'delisted',
+} as const;
+
+export interface CreatePairInput {
+  /**
+     * @minLength 1
+     * @maxLength 30
+     */
+  symbol: string;
+  /** @minimum 1 */
+  baseCoinId: number;
+  /** @minimum 1 */
+  quoteCoinId: number;
+  /** @minimum 0 */
+  minQty?: number;
+  /** @minimum 0 */
+  maxQty?: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  pricePrecision?: number;
+  /**
+     * @minimum 0
+     * @maximum 10
+     */
+  qtyPrecision?: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  takerFee?: number;
+  /**
+     * @minimum 0
+     * @maximum 1
+     */
+  makerFee?: number;
+  tradingEnabled?: boolean;
+  futuresEnabled?: boolean;
+  status?: CreatePairInputStatus;
+}
+
+export interface ChangePasswordInput {
+  currentPassword: string;
+  /** @minLength 8 */
+  newPassword: string;
+}
+
+export interface ClosePositionsInput {
+  /** Quote currency symbol (e.g. USDT) */
+  currency: string;
+  /** Base asset symbol (e.g. BTC) */
+  pair: string;
+}
+
+export interface SetLeverageInput {
+  currency: string;
+  pair: string;
+  /**
+     * @minimum 1
+     * @maximum 125
+     */
+  leverage: number;
+}
+
+export interface EarnSubscribeInput {
+  /** @minimum 1 */
+  productId: number;
+  /** @exclusiveMinimum 0 */
+  amount: number;
+}
+
+export interface EarnRedeemInput {
+  /** @minimum 1 */
+  positionId: number;
+  /**
+     * Partial redeem amount. Omit to redeem the full position.
+     * @exclusiveMinimum 0
+     */
+  amount?: number;
+}
+
 export type ListP2pOffersParams = {
 /**
  * buy = merchant wants to buy crypto from you; sell = merchant sells crypto to you
@@ -495,4 +982,68 @@ export const ListP2pAdminOrdersStatus = {
   disputed: 'disputed',
   expired: 'expired',
 } as const;
+
+export type ListOrdersParams = {
+pairId?: number;
+status?: ListOrdersStatus;
+/**
+ * @maximum 200
+ */
+limit?: number;
+};
+
+export type ListOrdersStatus = typeof ListOrdersStatus[keyof typeof ListOrdersStatus];
+
+
+export const ListOrdersStatus = {
+  open: 'open',
+  filled: 'filled',
+  cancelled: 'cancelled',
+  partial: 'partial',
+  partial_cancelled: 'partial_cancelled',
+  pending_trigger: 'pending_trigger',
+} as const;
+
+export type ListFuturesOrdersParams = {
+/**
+ * Quote currency symbol (e.g. USDT)
+ */
+currency?: string;
+/**
+ * Base asset symbol (e.g. BTC)
+ */
+pair?: string;
+status?: ListFuturesOrdersStatus;
+};
+
+export type ListFuturesOrdersStatus = typeof ListFuturesOrdersStatus[keyof typeof ListFuturesOrdersStatus];
+
+
+export const ListFuturesOrdersStatus = {
+  OPEN: 'OPEN',
+  FILLED: 'FILLED',
+  CANCELLED: 'CANCELLED',
+  REJECTED: 'REJECTED',
+} as const;
+
+export type ListFuturesOrders200 = {
+  data?: FuturesOrder[];
+};
+
+export type GetFuturesOrder200 = {
+  data?: FuturesOrder;
+};
+
+export type ListFuturesPositions200 = {
+  data?: FuturesPosition[];
+};
+
+export type GetDepositAddressParams = {
+coinId: number;
+networkId: number;
+};
+
+export type ListNetworksParams = {
+coinId?: number;
+};
 

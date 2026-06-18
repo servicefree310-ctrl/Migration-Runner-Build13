@@ -16,7 +16,7 @@ import {
 } from "@workspace/db";
 import { sql } from "drizzle-orm";
 import { requireAuth } from "../middlewares/auth";
-import { deriveEvmWallet } from "../lib/hd-wallet";
+import { deriveEvmWallet, deriveBtcWallet, deriveTrxWallet, deriveSolWallet } from "../lib/hd-wallet";
 import { encryptSecret } from "../lib/crypto-vault";
 
 const router: IRouter = Router();
@@ -157,9 +157,35 @@ router.get("/deposit-address", requireAuth, async (req, res): Promise<void> => {
       res.json({ address: created.address, memo: created.memo, networkId, coinId, status: created.status });
       return;
     }
-    // Non-EVM fallback (placeholder for now — BTC/TRX/SOL need their own derivation)
-    const { address, memo } = deterministicAddress(userId, network.chain);
-    const [created] = await db.insert(walletAddressesTable).values({ userId, networkId, address, memo, status: "active" }).returning();
+    // Non-EVM chains: BTC, TRX (real HD derivation), SOL + others (deterministic)
+    const chain = (network.chain || "").toLowerCase();
+    let nonEvmAddr: string;
+    let nonEvmKey: string | null = null;
+    let nonEvmPath: string | null = null;
+    let nonEvmMemo: string | null = null;
+    if (chain.includes("btc") || chain === "bitcoin") {
+      const w = await deriveBtcWallet(userId);
+      nonEvmAddr = w.address; nonEvmKey = w.privateKey; nonEvmPath = w.path;
+    } else if (chain.includes("trc") || chain.includes("trx") || chain === "tron") {
+      const w = await deriveTrxWallet(userId);
+      nonEvmAddr = w.address; nonEvmKey = w.privateKey; nonEvmPath = w.path;
+    } else if (chain.includes("sol") || chain === "solana") {
+      const w = await deriveSolWallet(userId);
+      nonEvmAddr = w.address; nonEvmPath = w.path;
+    } else {
+      const fallback = deterministicAddress(userId, network.chain);
+      nonEvmAddr = fallback.address; nonEvmMemo = fallback.memo;
+    }
+    const pkEnc = nonEvmKey ? encryptSecret(nonEvmKey) : null;
+    const [created] = await db.insert(walletAddressesTable).values({
+      userId, networkId,
+      address: nonEvmAddr,
+      memo: nonEvmMemo,
+      privateKeyEnc: pkEnc,
+      derivationPath: nonEvmPath,
+      derivationIndex: nonEvmPath ? userId : null,
+      status: "active",
+    }).returning();
     res.json({ address: created.address, memo: created.memo, networkId, coinId, status: created.status });
   } catch (e: any) {
     const [row] = await db.select().from(walletAddressesTable).where(and(

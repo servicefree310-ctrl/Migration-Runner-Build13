@@ -1184,3 +1184,789 @@ export const ResolveP2pDisputeResponse = zod.object({
 })
 
 
+/**
+ * @summary Register a new user account
+ */
+export const registerBodyPasswordMin = 8;
+
+export const registerBodyNameMax = 100;
+
+
+
+export const RegisterBody = zod.object({
+  "email": zod.string().email(),
+  "password": zod.string().min(registerBodyPasswordMin),
+  "name": zod.string().min(1).max(registerBodyNameMax),
+  "referralCode": zod.string().optional()
+})
+
+
+/**
+ * @summary Log in with email and password
+ */
+export const LoginBody = zod.object({
+  "email": zod.string().email(),
+  "password": zod.string()
+})
+
+export const LoginResponse = zod.object({
+  "user": zod.object({
+  "id": zod.number(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "role": zod.string(),
+  "status": zod.string(),
+  "kycLevel": zod.number().optional(),
+  "vipTier": zod.number().optional(),
+  "referralCode": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+}).optional(),
+  "requires2fa": zod.boolean().optional(),
+  "token": zod.string().optional().describe('JWT Bearer token (Flutter clients only)')
+})
+
+
+/**
+ * @summary Get the currently authenticated user
+ */
+export const GetMeResponse = zod.object({
+  "id": zod.number(),
+  "email": zod.string(),
+  "name": zod.string(),
+  "role": zod.string(),
+  "status": zod.string(),
+  "kycLevel": zod.number().optional(),
+  "vipTier": zod.number().optional(),
+  "referralCode": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Change the authenticated user's password
+ */
+export const changePasswordBodyNewPasswordMin = 8;
+
+
+
+export const ChangePasswordBody = zod.object({
+  "currentPassword": zod.string(),
+  "newPassword": zod.string().min(changePasswordBodyNewPasswordMin)
+})
+
+
+/**
+ * @summary List the authenticated user's orders
+ */
+export const listOrdersQueryLimitDefault = 50;
+export const listOrdersQueryLimitMax = 200;
+
+
+
+export const ListOrdersQueryParams = zod.object({
+  "pairId": zod.coerce.number().optional(),
+  "status": zod.enum(['open', 'filled', 'cancelled', 'partial', 'partial_cancelled', 'pending_trigger']).optional(),
+  "limit": zod.coerce.number().max(listOrdersQueryLimitMax).default(listOrdersQueryLimitDefault)
+})
+
+export const ListOrdersResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "pairId": zod.number(),
+  "side": zod.enum(['buy', 'sell']),
+  "type": zod.enum(['limit', 'market', 'stop_market', 'post_only']),
+  "qty": zod.string(),
+  "price": zod.string().nullish(),
+  "filledQty": zod.string(),
+  "status": zod.enum(['open', 'partial', 'filled', 'cancelled', 'partial_cancelled', 'pending_trigger', 'rejected']),
+  "createdAt": zod.coerce.date().optional(),
+  "updatedAt": zod.coerce.date().optional()
+})
+export const ListOrdersResponse = zod.array(ListOrdersResponseItem)
+
+
+/**
+ * @summary Place a new spot order
+ */
+
+export const placeOrderBodyQtyExclusiveMin = 0;
+
+export const placeOrderBodyPriceExclusiveMin = 0;
+
+export const placeOrderBodyStopPriceExclusiveMin = 0;
+
+
+
+export const PlaceOrderBody = zod.object({
+  "pairId": zod.number().min(1),
+  "side": zod.enum(['buy', 'sell']),
+  "type": zod.enum(['limit', 'market', 'stop_market', 'post_only']),
+  "qty": zod.number().gt(placeOrderBodyQtyExclusiveMin),
+  "price": zod.number().gt(placeOrderBodyPriceExclusiveMin).optional().describe('Required for limit \/ post_only orders'),
+  "stopPrice": zod.number().gt(placeOrderBodyStopPriceExclusiveMin).optional().describe('Required for stop_market orders')
+})
+
+
+/**
+ * @summary Get a single spot order by ID
+ */
+export const GetOrderParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const GetOrderResponse = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "pairId": zod.number(),
+  "side": zod.enum(['buy', 'sell']),
+  "type": zod.enum(['limit', 'market', 'stop_market', 'post_only']),
+  "qty": zod.string(),
+  "price": zod.string().nullish(),
+  "filledQty": zod.string(),
+  "status": zod.enum(['open', 'partial', 'filled', 'cancelled', 'partial_cancelled', 'pending_trigger', 'rejected']),
+  "createdAt": zod.coerce.date().optional(),
+  "updatedAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Cancel an open or partial spot order
+ */
+export const CancelOrderParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const CancelOrderResponse = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "pairId": zod.number(),
+  "side": zod.enum(['buy', 'sell']),
+  "type": zod.enum(['limit', 'market', 'stop_market', 'post_only']),
+  "qty": zod.string(),
+  "price": zod.string().nullish(),
+  "filledQty": zod.string(),
+  "status": zod.enum(['open', 'partial', 'filled', 'cancelled', 'partial_cancelled', 'pending_trigger', 'rejected']),
+  "createdAt": zod.coerce.date().optional(),
+  "updatedAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Get fill (trade) records for a specific order
+ */
+export const ListOrderFillsParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const ListOrderFillsResponseItem = zod.object({
+  "id": zod.number(),
+  "orderId": zod.number(),
+  "price": zod.string(),
+  "qty": zod.string(),
+  "fee": zod.string(),
+  "createdAt": zod.coerce.date().optional()
+})
+export const ListOrderFillsResponse = zod.array(ListOrderFillsResponseItem)
+
+
+/**
+ * @summary List the authenticated user's futures orders
+ */
+export const ListFuturesOrdersQueryParams = zod.object({
+  "currency": zod.coerce.string().optional().describe('Quote currency symbol (e.g. USDT)'),
+  "pair": zod.coerce.string().optional().describe('Base asset symbol (e.g. BTC)'),
+  "status": zod.enum(['OPEN', 'FILLED', 'CANCELLED', 'REJECTED']).optional()
+})
+
+export const ListFuturesOrdersResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.string().optional().describe('uid or numeric id'),
+  "type": zod.string().optional(),
+  "side": zod.enum(['buy', 'sell']).optional(),
+  "amount": zod.string().optional(),
+  "price": zod.string().nullish(),
+  "leverage": zod.number().optional(),
+  "status": zod.string().optional(),
+  "symbol": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+})).optional()
+})
+
+
+/**
+ * @summary Place a new futures order
+ */
+export const placeFuturesOrderBodyTypeDefault = `limit`;
+export const placeFuturesOrderBodyAmountExclusiveMin = 0;
+
+export const placeFuturesOrderBodyPriceExclusiveMin = 0;
+
+export const placeFuturesOrderBodyLeverageDefault = 10;
+export const placeFuturesOrderBodyLeverageMax = 125;
+
+export const placeFuturesOrderBodyReduceOnlyDefault = false;
+export const placeFuturesOrderBodyStopLossPriceExclusiveMin = 0;
+
+export const placeFuturesOrderBodyTakeProfitPriceExclusiveMin = 0;
+
+
+
+export const PlaceFuturesOrderBody = zod.object({
+  "currency": zod.string().describe('Quote currency symbol (e.g. USDT)'),
+  "pair": zod.string().describe('Base asset symbol (e.g. BTC)'),
+  "type": zod.enum(['limit', 'market']).default(placeFuturesOrderBodyTypeDefault),
+  "side": zod.enum(['buy', 'sell']),
+  "amount": zod.number().gt(placeFuturesOrderBodyAmountExclusiveMin),
+  "price": zod.number().gt(placeFuturesOrderBodyPriceExclusiveMin).optional().describe('Required for limit orders'),
+  "leverage": zod.number().min(1).max(placeFuturesOrderBodyLeverageMax).default(placeFuturesOrderBodyLeverageDefault),
+  "reduceOnly": zod.boolean().default(placeFuturesOrderBodyReduceOnlyDefault),
+  "stopLossPrice": zod.number().gt(placeFuturesOrderBodyStopLossPriceExclusiveMin).optional(),
+  "takeProfitPrice": zod.number().gt(placeFuturesOrderBodyTakeProfitPriceExclusiveMin).optional()
+})
+
+export const PlaceFuturesOrderResponse = zod.object({
+  "id": zod.string().optional().describe('uid or numeric id'),
+  "type": zod.string().optional(),
+  "side": zod.enum(['buy', 'sell']).optional(),
+  "amount": zod.string().optional(),
+  "price": zod.string().nullish(),
+  "leverage": zod.number().optional(),
+  "status": zod.string().optional(),
+  "symbol": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Get a single futures order by ID or UID
+ */
+export const GetFuturesOrderParams = zod.object({
+  "id": zod.coerce.string().describe('Numeric order ID or string UID')
+})
+
+export const GetFuturesOrderResponse = zod.object({
+  "data": zod.object({
+  "id": zod.string().optional().describe('uid or numeric id'),
+  "type": zod.string().optional(),
+  "side": zod.enum(['buy', 'sell']).optional(),
+  "amount": zod.string().optional(),
+  "price": zod.string().nullish(),
+  "leverage": zod.number().optional(),
+  "status": zod.string().optional(),
+  "symbol": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+}).optional()
+})
+
+
+/**
+ * @summary Cancel an open futures order
+ */
+export const CancelFuturesOrderParams = zod.object({
+  "id": zod.coerce.string()
+})
+
+export const CancelFuturesOrderResponse = zod.object({
+  "id": zod.string().optional().describe('uid or numeric id'),
+  "type": zod.string().optional(),
+  "side": zod.enum(['buy', 'sell']).optional(),
+  "amount": zod.string().optional(),
+  "price": zod.string().nullish(),
+  "leverage": zod.number().optional(),
+  "status": zod.string().optional(),
+  "symbol": zod.string().optional(),
+  "createdAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary List open futures positions
+ */
+export const ListFuturesPositionsResponse = zod.object({
+  "data": zod.array(zod.object({
+  "id": zod.string().optional(),
+  "symbol": zod.string().optional(),
+  "side": zod.enum(['buy', 'sell']).optional(),
+  "qty": zod.string().optional(),
+  "entryPrice": zod.string().optional(),
+  "markPrice": zod.string().optional(),
+  "leverage": zod.number().optional(),
+  "unrealizedPnl": zod.string().optional(),
+  "liquidationPrice": zod.string().optional(),
+  "marginAmount": zod.string().optional(),
+  "status": zod.string().optional()
+})).optional()
+})
+
+
+/**
+ * @summary Close all open positions for a pair (market close)
+ */
+export const CloseAllFuturesPositionsBody = zod.object({
+  "currency": zod.string().describe('Quote currency symbol (e.g. USDT)'),
+  "pair": zod.string().describe('Base asset symbol (e.g. BTC)')
+})
+
+
+/**
+ * @summary Set leverage for a futures pair
+ */
+export const setFuturesLeverageBodyLeverageMax = 125;
+
+
+
+export const SetFuturesLeverageBody = zod.object({
+  "currency": zod.string(),
+  "pair": zod.string(),
+  "leverage": zod.number().min(1).max(setFuturesLeverageBodyLeverageMax)
+})
+
+
+/**
+ * @summary List all price alerts for the authenticated user
+ */
+export const ListPriceAlertsResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "coinSymbol": zod.string(),
+  "condition": zod.enum(['above', 'below']),
+  "targetPrice": zod.string(),
+  "status": zod.enum(['active', 'triggered', 'disabled']),
+  "note": zod.string().nullish(),
+  "createdAt": zod.coerce.date().optional()
+})
+export const ListPriceAlertsResponse = zod.array(ListPriceAlertsResponseItem)
+
+
+/**
+ * @summary Create a new price alert
+ */
+export const createPriceAlertBodySymbolMax = 20;
+
+export const createPriceAlertBodyTargetPriceExclusiveMin = 0;
+
+export const createPriceAlertBodyNoteMax = 200;
+
+
+
+export const CreatePriceAlertBody = zod.object({
+  "symbol": zod.string().min(1).max(createPriceAlertBodySymbolMax).describe('Coin symbol e.g. BTC'),
+  "condition": zod.enum(['above', 'below']),
+  "targetPrice": zod.number().gt(createPriceAlertBodyTargetPriceExclusiveMin),
+  "note": zod.string().max(createPriceAlertBodyNoteMax).optional()
+})
+
+
+/**
+ * @summary Update an existing price alert (targetPrice, condition, or note)
+ */
+export const UpdatePriceAlertParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const updatePriceAlertBodyTargetPriceExclusiveMin = 0;
+
+export const updatePriceAlertBodyNoteMax = 200;
+
+
+
+export const UpdatePriceAlertBody = zod.object({
+  "targetPrice": zod.number().gt(updatePriceAlertBodyTargetPriceExclusiveMin).optional(),
+  "condition": zod.enum(['above', 'below']).optional(),
+  "note": zod.string().max(updatePriceAlertBodyNoteMax).nullish()
+})
+
+export const UpdatePriceAlertResponse = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "coinSymbol": zod.string(),
+  "condition": zod.enum(['above', 'below']),
+  "targetPrice": zod.string(),
+  "status": zod.enum(['active', 'triggered', 'disabled']),
+  "note": zod.string().nullish(),
+  "createdAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Delete a price alert
+ */
+export const DeletePriceAlertParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary Disable an active price alert
+ */
+export const DisablePriceAlertParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const DisablePriceAlertResponse = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "coinSymbol": zod.string(),
+  "condition": zod.enum(['above', 'below']),
+  "targetPrice": zod.string(),
+  "status": zod.enum(['active', 'triggered', 'disabled']),
+  "note": zod.string().nullish(),
+  "createdAt": zod.coerce.date().optional()
+})
+
+
+/**
+ * @summary Get or generate a deposit address for a coin+network
+ */
+export const GetDepositAddressQueryParams = zod.object({
+  "coinId": zod.coerce.number(),
+  "networkId": zod.coerce.number()
+})
+
+export const GetDepositAddressResponse = zod.object({
+  "address": zod.string(),
+  "memo": zod.string().nullish(),
+  "networkId": zod.number(),
+  "coinId": zod.number(),
+  "status": zod.string()
+})
+
+
+/**
+ * @summary List all active listed coins
+ */
+export const ListCoinsResponseItem = zod.object({
+  "id": zod.number(),
+  "symbol": zod.string(),
+  "name": zod.string()
+})
+export const ListCoinsResponse = zod.array(ListCoinsResponseItem)
+
+
+/**
+ * @summary List deposit/withdrawal networks (optionally filtered by coinId)
+ */
+export const ListNetworksQueryParams = zod.object({
+  "coinId": zod.coerce.number().optional()
+})
+
+export const ListNetworksResponseItem = zod.object({
+  "id": zod.number(),
+  "coinId": zod.number(),
+  "name": zod.string(),
+  "chain": zod.string(),
+  "contractAddress": zod.string().nullish(),
+  "minDeposit": zod.string().optional(),
+  "minWithdrawal": zod.string().optional(),
+  "withdrawalFee": zod.string().optional(),
+  "status": zod.enum(['active', 'maintenance', 'inactive']),
+  "confirmations": zod.number().optional()
+})
+export const ListNetworksResponse = zod.array(ListNetworksResponseItem)
+
+
+/**
+ * @summary List all active earn / staking products
+ */
+export const ListEarnProductsResponseItem = zod.object({
+  "id": zod.number(),
+  "coinId": zod.number(),
+  "name": zod.string(),
+  "apy": zod.string(),
+  "minAmount": zod.string(),
+  "lockDays": zod.number().optional(),
+  "status": zod.string()
+})
+export const ListEarnProductsResponse = zod.array(ListEarnProductsResponseItem)
+
+
+/**
+ * @summary Subscribe to an earn product (stake coins)
+ */
+
+export const earnSubscribeBodyAmountExclusiveMin = 0;
+
+
+
+export const EarnSubscribeBody = zod.object({
+  "productId": zod.number().min(1),
+  "amount": zod.number().gt(earnSubscribeBodyAmountExclusiveMin)
+})
+
+
+/**
+ * @summary List the authenticated user's active earn positions
+ */
+export const ListEarnPositionsResponseItem = zod.object({
+  "id": zod.number(),
+  "userId": zod.number(),
+  "productId": zod.number(),
+  "amount": zod.string(),
+  "interestEarned": zod.string().optional(),
+  "status": zod.string(),
+  "startDate": zod.coerce.date().optional(),
+  "endDate": zod.coerce.date().nullish()
+})
+export const ListEarnPositionsResponse = zod.array(ListEarnPositionsResponseItem)
+
+
+/**
+ * @summary Redeem (unstake) an earn position
+ */
+
+export const earnRedeemBodyAmountExclusiveMin = 0;
+
+
+
+export const EarnRedeemBody = zod.object({
+  "positionId": zod.number().min(1),
+  "amount": zod.number().gt(earnRedeemBodyAmountExclusiveMin).optional().describe('Partial redeem amount. Omit to redeem the full position.')
+})
+
+
+/**
+ * @summary List all coins (admin)
+ */
+export const AdminListCoinsResponseItem = zod.object({
+  "id": zod.number(),
+  "symbol": zod.string(),
+  "name": zod.string()
+})
+export const AdminListCoinsResponse = zod.array(AdminListCoinsResponseItem)
+
+
+/**
+ * @summary Create a new coin
+ */
+export const adminCreateCoinBodySymbolMax = 20;
+
+export const adminCreateCoinBodyNameMax = 100;
+
+export const adminCreateCoinBodyTypeDefault = `crypto`;
+export const adminCreateCoinBodyDecimalsDefault = 8;
+export const adminCreateCoinBodyDecimalsMin = 0;
+export const adminCreateCoinBodyDecimalsMax = 18;
+
+export const adminCreateCoinBodyDescriptionMax = 2000;
+
+export const adminCreateCoinBodyStatusDefault = `active`;
+export const adminCreateCoinBodyIsListedDefault = true;
+export const adminCreateCoinBodyPriceSourceDefault = `binance`;
+export const adminCreateCoinBodyBinanceSymbolMax = 20;
+
+export const adminCreateCoinBodyManualPriceMin = 0;
+
+
+
+export const AdminCreateCoinBody = zod.object({
+  "symbol": zod.string().min(1).max(adminCreateCoinBodySymbolMax),
+  "name": zod.string().min(1).max(adminCreateCoinBodyNameMax),
+  "type": zod.enum(['crypto', 'fiat', 'stablecoin', 'token']).default(adminCreateCoinBodyTypeDefault),
+  "decimals": zod.number().min(adminCreateCoinBodyDecimalsMin).max(adminCreateCoinBodyDecimalsMax).default(adminCreateCoinBodyDecimalsDefault),
+  "logoUrl": zod.string().url().nullish(),
+  "description": zod.string().max(adminCreateCoinBodyDescriptionMax).nullish(),
+  "status": zod.enum(['active', 'inactive', 'delisted']).default(adminCreateCoinBodyStatusDefault),
+  "isListed": zod.boolean().default(adminCreateCoinBodyIsListedDefault),
+  "priceSource": zod.enum(['binance', 'manual', 'coingecko']).default(adminCreateCoinBodyPriceSourceDefault),
+  "binanceSymbol": zod.string().max(adminCreateCoinBodyBinanceSymbolMax).nullish(),
+  "manualPrice": zod.number().min(adminCreateCoinBodyManualPriceMin).nullish()
+})
+
+
+/**
+ * @summary Update coin fields
+ */
+export const AdminUpdateCoinParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const adminUpdateCoinBodySymbolMax = 20;
+
+export const adminUpdateCoinBodyNameMax = 100;
+
+export const adminUpdateCoinBodyTypeDefault = `crypto`;
+export const adminUpdateCoinBodyDecimalsDefault = 8;
+export const adminUpdateCoinBodyDecimalsMin = 0;
+export const adminUpdateCoinBodyDecimalsMax = 18;
+
+export const adminUpdateCoinBodyDescriptionMax = 2000;
+
+export const adminUpdateCoinBodyStatusDefault = `active`;
+export const adminUpdateCoinBodyIsListedDefault = true;
+export const adminUpdateCoinBodyPriceSourceDefault = `binance`;
+export const adminUpdateCoinBodyBinanceSymbolMax = 20;
+
+export const adminUpdateCoinBodyManualPriceMin = 0;
+
+
+
+export const AdminUpdateCoinBody = zod.object({
+  "symbol": zod.string().min(1).max(adminUpdateCoinBodySymbolMax),
+  "name": zod.string().min(1).max(adminUpdateCoinBodyNameMax),
+  "type": zod.enum(['crypto', 'fiat', 'stablecoin', 'token']).default(adminUpdateCoinBodyTypeDefault),
+  "decimals": zod.number().min(adminUpdateCoinBodyDecimalsMin).max(adminUpdateCoinBodyDecimalsMax).default(adminUpdateCoinBodyDecimalsDefault),
+  "logoUrl": zod.string().url().nullish(),
+  "description": zod.string().max(adminUpdateCoinBodyDescriptionMax).nullish(),
+  "status": zod.enum(['active', 'inactive', 'delisted']).default(adminUpdateCoinBodyStatusDefault),
+  "isListed": zod.boolean().default(adminUpdateCoinBodyIsListedDefault),
+  "priceSource": zod.enum(['binance', 'manual', 'coingecko']).default(adminUpdateCoinBodyPriceSourceDefault),
+  "binanceSymbol": zod.string().max(adminUpdateCoinBodyBinanceSymbolMax).nullish(),
+  "manualPrice": zod.number().min(adminUpdateCoinBodyManualPriceMin).nullish()
+})
+
+export const AdminUpdateCoinResponse = zod.object({
+  "id": zod.number(),
+  "symbol": zod.string(),
+  "name": zod.string()
+})
+
+
+/**
+ * @summary Delete a coin
+ */
+export const AdminDeleteCoinParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+
+/**
+ * @summary List all trading pairs (admin)
+ */
+export const AdminListPairsResponseItem = zod.object({
+  "id": zod.number(),
+  "symbol": zod.string(),
+  "baseCoinId": zod.number(),
+  "quoteCoinId": zod.number(),
+  "status": zod.string(),
+  "tradingEnabled": zod.boolean().optional(),
+  "futuresEnabled": zod.boolean().optional(),
+  "minQty": zod.string().optional(),
+  "takerFee": zod.string().optional(),
+  "makerFee": zod.string().optional()
+})
+export const AdminListPairsResponse = zod.array(AdminListPairsResponseItem)
+
+
+/**
+ * @summary Create a new trading pair
+ */
+export const adminCreatePairBodySymbolMax = 30;
+
+
+
+export const adminCreatePairBodyMinQtyDefault = 0;
+export const adminCreatePairBodyMinQtyMin = 0;
+
+export const adminCreatePairBodyMaxQtyDefault = 0;
+export const adminCreatePairBodyMaxQtyMin = 0;
+
+export const adminCreatePairBodyPricePrecisionDefault = 2;
+export const adminCreatePairBodyPricePrecisionMin = 0;
+export const adminCreatePairBodyPricePrecisionMax = 10;
+
+export const adminCreatePairBodyQtyPrecisionDefault = 4;
+export const adminCreatePairBodyQtyPrecisionMin = 0;
+export const adminCreatePairBodyQtyPrecisionMax = 10;
+
+export const adminCreatePairBodyTakerFeeDefault = 0.001;
+export const adminCreatePairBodyTakerFeeMin = 0;
+export const adminCreatePairBodyTakerFeeMax = 1;
+
+export const adminCreatePairBodyMakerFeeDefault = 0.001;
+export const adminCreatePairBodyMakerFeeMin = 0;
+export const adminCreatePairBodyMakerFeeMax = 1;
+
+export const adminCreatePairBodyTradingEnabledDefault = true;
+export const adminCreatePairBodyFuturesEnabledDefault = false;
+export const adminCreatePairBodyStatusDefault = `active`;
+
+export const AdminCreatePairBody = zod.object({
+  "symbol": zod.string().min(1).max(adminCreatePairBodySymbolMax),
+  "baseCoinId": zod.number().min(1),
+  "quoteCoinId": zod.number().min(1),
+  "minQty": zod.number().min(adminCreatePairBodyMinQtyMin).default(adminCreatePairBodyMinQtyDefault),
+  "maxQty": zod.number().min(adminCreatePairBodyMaxQtyMin).default(adminCreatePairBodyMaxQtyDefault),
+  "pricePrecision": zod.number().min(adminCreatePairBodyPricePrecisionMin).max(adminCreatePairBodyPricePrecisionMax).default(adminCreatePairBodyPricePrecisionDefault),
+  "qtyPrecision": zod.number().min(adminCreatePairBodyQtyPrecisionMin).max(adminCreatePairBodyQtyPrecisionMax).default(adminCreatePairBodyQtyPrecisionDefault),
+  "takerFee": zod.number().min(adminCreatePairBodyTakerFeeMin).max(adminCreatePairBodyTakerFeeMax).default(adminCreatePairBodyTakerFeeDefault),
+  "makerFee": zod.number().min(adminCreatePairBodyMakerFeeMin).max(adminCreatePairBodyMakerFeeMax).default(adminCreatePairBodyMakerFeeDefault),
+  "tradingEnabled": zod.boolean().default(adminCreatePairBodyTradingEnabledDefault),
+  "futuresEnabled": zod.boolean().default(adminCreatePairBodyFuturesEnabledDefault),
+  "status": zod.enum(['active', 'inactive', 'delisted']).default(adminCreatePairBodyStatusDefault)
+})
+
+
+/**
+ * @summary Update a trading pair
+ */
+export const AdminUpdatePairParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+export const adminUpdatePairBodySymbolMax = 30;
+
+
+
+export const adminUpdatePairBodyMinQtyDefault = 0;
+export const adminUpdatePairBodyMinQtyMin = 0;
+
+export const adminUpdatePairBodyMaxQtyDefault = 0;
+export const adminUpdatePairBodyMaxQtyMin = 0;
+
+export const adminUpdatePairBodyPricePrecisionDefault = 2;
+export const adminUpdatePairBodyPricePrecisionMin = 0;
+export const adminUpdatePairBodyPricePrecisionMax = 10;
+
+export const adminUpdatePairBodyQtyPrecisionDefault = 4;
+export const adminUpdatePairBodyQtyPrecisionMin = 0;
+export const adminUpdatePairBodyQtyPrecisionMax = 10;
+
+export const adminUpdatePairBodyTakerFeeDefault = 0.001;
+export const adminUpdatePairBodyTakerFeeMin = 0;
+export const adminUpdatePairBodyTakerFeeMax = 1;
+
+export const adminUpdatePairBodyMakerFeeDefault = 0.001;
+export const adminUpdatePairBodyMakerFeeMin = 0;
+export const adminUpdatePairBodyMakerFeeMax = 1;
+
+export const adminUpdatePairBodyTradingEnabledDefault = true;
+export const adminUpdatePairBodyFuturesEnabledDefault = false;
+export const adminUpdatePairBodyStatusDefault = `active`;
+
+export const AdminUpdatePairBody = zod.object({
+  "symbol": zod.string().min(1).max(adminUpdatePairBodySymbolMax),
+  "baseCoinId": zod.number().min(1),
+  "quoteCoinId": zod.number().min(1),
+  "minQty": zod.number().min(adminUpdatePairBodyMinQtyMin).default(adminUpdatePairBodyMinQtyDefault),
+  "maxQty": zod.number().min(adminUpdatePairBodyMaxQtyMin).default(adminUpdatePairBodyMaxQtyDefault),
+  "pricePrecision": zod.number().min(adminUpdatePairBodyPricePrecisionMin).max(adminUpdatePairBodyPricePrecisionMax).default(adminUpdatePairBodyPricePrecisionDefault),
+  "qtyPrecision": zod.number().min(adminUpdatePairBodyQtyPrecisionMin).max(adminUpdatePairBodyQtyPrecisionMax).default(adminUpdatePairBodyQtyPrecisionDefault),
+  "takerFee": zod.number().min(adminUpdatePairBodyTakerFeeMin).max(adminUpdatePairBodyTakerFeeMax).default(adminUpdatePairBodyTakerFeeDefault),
+  "makerFee": zod.number().min(adminUpdatePairBodyMakerFeeMin).max(adminUpdatePairBodyMakerFeeMax).default(adminUpdatePairBodyMakerFeeDefault),
+  "tradingEnabled": zod.boolean().default(adminUpdatePairBodyTradingEnabledDefault),
+  "futuresEnabled": zod.boolean().default(adminUpdatePairBodyFuturesEnabledDefault),
+  "status": zod.enum(['active', 'inactive', 'delisted']).default(adminUpdatePairBodyStatusDefault)
+})
+
+export const AdminUpdatePairResponse = zod.object({
+  "id": zod.number(),
+  "symbol": zod.string(),
+  "baseCoinId": zod.number(),
+  "quoteCoinId": zod.number(),
+  "status": zod.string(),
+  "tradingEnabled": zod.boolean().optional(),
+  "futuresEnabled": zod.boolean().optional(),
+  "minQty": zod.string().optional(),
+  "takerFee": zod.string().optional(),
+  "makerFee": zod.string().optional()
+})
+
+
+/**
+ * @summary Delete a trading pair
+ */
+export const AdminDeletePairParams = zod.object({
+  "id": zod.coerce.number()
+})
+
+

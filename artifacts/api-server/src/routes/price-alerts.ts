@@ -13,6 +13,12 @@ const CreateAlertBody = z.object({
   note:        z.string().max(200).optional(),
 });
 
+const UpdateAlertBody = z.object({
+  targetPrice: z.number().positive().optional(),
+  condition:   z.enum(["above", "below"]).optional(),
+  note:        z.string().max(200).nullable().optional(),
+});
+
 /* GET /api/price-alerts */
 router.get("/price-alerts", requireAuth, async (req: any, res): Promise<void> => {
   const userId = req.user!.id;
@@ -63,6 +69,35 @@ router.patch("/price-alerts/:id/disable", requireAuth, async (req: any, res): Pr
   if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
   const [row] = await db.update(priceAlertsTable)
     .set({ status: "disabled" })
+    .where(and(eq(priceAlertsTable.id, id), eq(priceAlertsTable.userId, userId)))
+    .returning();
+  if (!row) { res.status(404).json({ error: "Alert not found" }); return; }
+  res.json(row);
+});
+
+/* PATCH /api/price-alerts/:id — edit targetPrice, condition, or note */
+router.patch("/price-alerts/:id", requireAuth, async (req: any, res): Promise<void> => {
+  const userId = req.user!.id;
+  const id = parseInt(req.params.id as string, 10);
+  if (!id) { res.status(400).json({ error: "Invalid id" }); return; }
+  const parsed = UpdateAlertBody.safeParse(req.body);
+  if (!parsed.success) {
+    res.status(400).json({ error: parsed.error.issues[0]?.message || "Invalid input" });
+    return;
+  }
+  const { targetPrice, condition, note } = parsed.data;
+  if (targetPrice === undefined && condition === undefined && note === undefined) {
+    res.status(400).json({ error: "At least one field (targetPrice, condition, note) is required" });
+    return;
+  }
+  const updates: Record<string, any> = {};
+  if (targetPrice !== undefined) updates.targetPrice = String(targetPrice);
+  if (condition !== undefined)   updates.condition = condition;
+  if (note !== undefined)        updates.note = note ?? null;
+  updates.updatedAt = new Date();
+  const [row] = await db
+    .update(priceAlertsTable)
+    .set(updates)
     .where(and(eq(priceAlertsTable.id, id), eq(priceAlertsTable.userId, userId)))
     .returning();
   if (!row) { res.status(404).json({ error: "Alert not found" }); return; }

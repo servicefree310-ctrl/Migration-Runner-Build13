@@ -12,6 +12,7 @@
 // Funding + risk + auto-liquidation live in lib/futures-engine.ts
 // (60s/30s/5s ticks). This module is NOT responsible for those.
 
+import { z } from "zod/v4";
 import { Router, type IRouter, type Request, type Response, type NextFunction } from "express";
 import { eq, and, or, desc, sql, inArray } from "drizzle-orm";
 import {
@@ -36,6 +37,24 @@ import { rPublish } from "../lib/redis";
 import { futurePlaceOrder, futuresCancelOrder, futuresSeedOrderbook } from "../lib/futures-matching-engine";
 
 const r: IRouter = Router();
+
+// ── Input schema (POST /futures/order) ──────────────────────────────────────
+const FuturesOrderBody = z.object({
+  currency:        z.string().min(1, "currency required"),
+  pair:            z.string().min(1, "pair required"),
+  type:            z.enum(["limit", "market"]).default("limit"),
+  side:            z.enum(["buy", "sell"]).default("buy"),
+  amount:          z.coerce.number().positive("amount must be > 0").finite(),
+  price:           z.coerce.number().positive().finite().optional().nullable(),
+  leverage:        z.coerce.number().min(1).max(125).default(10),
+  reduceOnly:      z.boolean().optional().default(false),
+  stopLossPrice:   z.coerce.number().positive().finite().optional().nullable(),
+  takeProfitPrice: z.coerce.number().positive().finite().optional().nullable(),
+}).superRefine((d, ctx) => {
+  if (d.type === "limit" && (!d.price || d.price <= 0)) {
+    ctx.addIssue({ code: "custom", path: ["price"], message: "limit order requires price > 0" });
+  }
+});
 
 // ── Auth (Bicrypto-style: Bearer/JWT for Flutter, cx_session cookie for the
 // React user-portal). Accept either so both clients share one auth flow.
@@ -432,21 +451,14 @@ async function applyFillToPosition(tx: any, ctx: FillCtx): Promise<{
 // ── POST /futures/order ──────────────────────────────────────────────────
 r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<void> => {
   const u = req.bcUser;
-  const b = req.body ?? {};
-  const currency = String(b.currency || "");
-  const pairSym = String(b.pair || "");
-  const type = String(b.type || "limit").toLowerCase();
-  const side = String(b.side || "buy").toLowerCase();
-  if (!currency || !pairSym) { res.status(400).json({ message: "currency and pair required" }); return; }
-  if (type !== "limit" && type !== "market") { res.status(400).json({ message: "type must be 'limit' or 'market'" }); return; }
-  if (side !== "buy" && side !== "sell") { res.status(400).json({ message: "side must be 'buy' or 'sell'" }); return; }
-  const qty = Number(b.amount);
-  const price = b.price !== undefined && b.price !== null ? Number(b.price) : null;
-  const leverage = Math.max(1, Math.min(125, Number(b.leverage ?? 10)));
-  if (!Number.isFinite(qty) || qty <= 0) { res.status(400).json({ message: "amount must be > 0" }); return; }
-  if (type === "limit" && (!Number.isFinite(price as number) || (price as number) <= 0)) {
-    res.status(400).json({ message: "limit order requires price > 0" }); return;
+  const parsed = FuturesOrderBody.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    res.status(400).json({ message: first?.message || "Invalid input", field: first?.path?.join(".") });
+    return;
   }
+  const { currency, pair: pairSym, type, side, amount: qty, price: rawPrice, leverage, reduceOnly, stopLossPrice, takeProfitPrice } = parsed.data;
+  const price = rawPrice ?? null;
   const pair = await resolvePair(currency, pairSym);
   if (!pair) { res.status(404).json({ message: "Pair not found" }); return; }
   if ((u.kycLevel ?? 0) < 2) { res.status(403).json({ message: "KYC Level 2 required to trade futures" }); return; }
@@ -474,9 +486,9 @@ r.post("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<
         qty: String(qty),
         leverage, marginType: "isolated",
         marginLocked: String(marginToLock),
-        reduceOnly: Boolean(b.reduceOnly),
-        stopLoss: b.stopLossPrice != null ? String(Number(b.stopLossPrice)) : null,
-        takeProfit: b.takeProfitPrice != null ? String(Number(b.takeProfitPrice)) : null,
+        reduceOnly: Boolean(reduceOnly),
+        stopLoss: stopLossPrice != null ? String(stopLossPrice) : null,
+        takeProfit: takeProfitPrice != null ? String(takeProfitPrice) : null,
         status: "OPEN",
         isBot: u.role === "bot" || (u.email || "").endsWith("@bot.local") ? 1 : 0,
       }).returning();
@@ -827,6 +839,50 @@ r.get("/futures/order", bicryptoAuth, async (req: any, res: Response): Promise<v
     return;
   }
   res.json({ data: rows.map((r) => orderToFlutter(r, pair!)) });
+});
+
+// ── GET /futures/order/:id ────────────────────────────────────────────
+r.get("/futures/order/:id", bicryptoAuth, async (req: any, res: Response): Promise<void> => {
+  const u = req.bcUser;
+  const idParam = String(req.params.id);
+  const numericId = /^\d+$/.test(idParam) ? Number(idParam) : null;
+  let row: any;
+  if (numericId !== null) {
+    [row] = await db.select().from(futuresOrdersTable).where(and(
+      eq(futuresOrdersTable.id, numericId),
+      eq(futuresOrdersTable.userId, u.id),
+      eq(futuresOrdersTable.isBot, 0),
+    )).limit(1);
+  } else {
+    [row] = await db.select().from(futuresOrdersTable).where(and(
+      eq(futuresOrdersTable.uid, idParam),
+      eq(futuresOrdersTable.userId, u.id),
+      eq(futuresOrdersTable.isBot, 0),
+    )).limit(1);
+  }
+  if (!row) { res.status(404).json({ message: "Order not found" }); return; }
+  const [pair] = await db.select().from(pairsTable).where(eq(pairsTable.id, row.pairId)).limit(1);
+  if (!pair) { res.json({ data: row }); return; }
+  const coins = await db.select().from(coinsTable).where(inArray(coinsTable.id, [pair.baseCoinId, pair.quoteCoinId]));
+  const coinById = new Map<number, any>(coins.map((c) => [c.id, c]));
+  const resolvedPair: ResolvedPair = {
+    id: pair.id,
+    baseSymbol:      coinById.get(pair.baseCoinId)?.symbol || "",
+    quoteSymbol:     coinById.get(pair.quoteCoinId)?.symbol || "",
+    baseCoinId:      pair.baseCoinId,
+    quoteCoinId:     pair.quoteCoinId,
+    pricePrecision:  Number(pair.pricePrecision ?? 2),
+    qtyPrecision:    Number(pair.qtyPrecision ?? 4),
+    minQty:          Number(pair.minQty ?? 0),
+    maxLeverage:     Number(pair.maxLeverage ?? 100),
+    mmRate:          Number(pair.mmRate ?? 0.005),
+    takerFeeRate:    Number((pair as any).takerFee ?? 0.0006),
+    makerFeeRate:    Number((pair as any).makerFee ?? 0.0002),
+    futuresEnabled:  Boolean(pair.futuresEnabled),
+    futuresStartAt:  pair.futuresStartAt ?? null,
+    lastPrice:       Number(pair.lastPrice ?? 0),
+  };
+  res.json({ data: orderToFlutter(row, resolvedPair) });
 });
 
 // ── DELETE /futures/order/:id ─────────────────────────────────────────

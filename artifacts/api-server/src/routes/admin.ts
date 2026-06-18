@@ -1,3 +1,4 @@
+import { z } from "zod/v4";
 import { Router, type IRouter } from "express";
 import { sql, eq, desc, and, or } from "drizzle-orm";
 import {
@@ -357,27 +358,46 @@ router.get("/admin/coins", supportPlus, async (_req, res): Promise<void> => {
   const rows = await db.select().from(coinsTable).orderBy(desc(coinsTable.createdAt));
   res.json(rows);
 });
+const CreateCoinBody = z.object({
+  symbol:        z.string().min(1).max(20).transform(s => s.toUpperCase()),
+  name:          z.string().min(1).max(100),
+  type:          z.enum(["crypto", "fiat", "stablecoin", "token"]).default("crypto"),
+  decimals:      z.coerce.number().int().min(0).max(18).default(8),
+  logoUrl:       z.string().url().optional().nullable(),
+  description:   z.string().max(2000).optional().nullable(),
+  status:        z.enum(["active", "inactive", "delisted"]).default("active"),
+  isListed:      z.boolean().default(true),
+  listingAt:     z.string().datetime().optional().nullable(),
+  currentPrice:  z.coerce.number().nonnegative().default(0),
+  binanceSymbol: z.string().max(20).optional().nullable(),
+  priceSource:   z.enum(["binance", "manual", "coingecko"]).default("binance"),
+  manualPrice:   z.coerce.number().nonnegative().optional().nullable(),
+  infoUrl:       z.string().url().optional().nullable(),
+});
+
 router.post("/admin/coins", adminOnly, async (req, res): Promise<void> => {
-  const b = req.body ?? {};
-  if (!b.symbol || !b.name) {
-    res.status(400).json({ error: "symbol and name required" });
+  const parsed = CreateCoinBody.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    res.status(400).json({ error: first?.message || "Invalid input", field: first?.path?.join(".") });
     return;
   }
+  const d = parsed.data;
   const [coin] = await db.insert(coinsTable).values({
-    symbol: String(b.symbol).toUpperCase(),
-    name: b.name,
-    type: b.type ?? "crypto",
-    decimals: b.decimals ?? 8,
-    logoUrl: b.logoUrl ?? null,
-    description: b.description ?? null,
-    status: b.status ?? "active",
-    isListed: b.isListed ?? true,
-    listingAt: b.listingAt ? new Date(b.listingAt) : null,
-    currentPrice: b.currentPrice ?? "0",
-    binanceSymbol: b.binanceSymbol ?? null,
-    priceSource: b.priceSource ?? "binance",
-    manualPrice: b.manualPrice !== undefined && b.manualPrice !== null ? String(b.manualPrice) : null,
-    infoUrl: b.infoUrl ?? null,
+    symbol:        d.symbol,
+    name:          d.name,
+    type:          d.type,
+    decimals:      d.decimals,
+    logoUrl:       d.logoUrl ?? null,
+    description:   d.description ?? null,
+    status:        d.status,
+    isListed:      d.isListed,
+    listingAt:     d.listingAt ? new Date(d.listingAt) : null,
+    currentPrice:  String(d.currentPrice),
+    binanceSymbol: d.binanceSymbol ?? null,
+    priceSource:   d.priceSource,
+    manualPrice:   d.manualPrice != null ? String(d.manualPrice) : null,
+    infoUrl:       d.infoUrl ?? null,
   }).returning();
   res.status(201).json(coin);
 });
@@ -684,28 +704,48 @@ router.get("/admin/pairs", supportPlus, async (_req, res): Promise<void> => {
   const rows = await db.select().from(pairsTable).orderBy(desc(pairsTable.createdAt));
   res.json(rows);
 });
+const CreatePairBody = z.object({
+  symbol:         z.string().min(1).max(30).transform(s => s.toUpperCase()),
+  baseCoinId:     z.coerce.number().int().positive(),
+  quoteCoinId:    z.coerce.number().int().positive(),
+  minQty:         z.coerce.number().nonnegative().default(0),
+  maxQty:         z.coerce.number().nonnegative().default(0),
+  pricePrecision: z.coerce.number().int().min(0).max(10).default(2),
+  qtyPrecision:   z.coerce.number().int().min(0).max(10).default(4),
+  takerFee:       z.coerce.number().nonnegative().max(1).default(0.001),
+  makerFee:       z.coerce.number().nonnegative().max(1).default(0.001),
+  tradingEnabled: z.boolean().default(true),
+  futuresEnabled: z.boolean().default(false),
+  tradingStartAt: z.string().datetime().optional().nullable(),
+  futuresStartAt: z.string().datetime().optional().nullable(),
+  description:    z.string().max(2000).optional().nullable(),
+  status:         z.enum(["active", "inactive", "delisted"]).default("active"),
+});
+
 router.post("/admin/pairs", adminOnly, async (req, res): Promise<void> => {
-  const b = req.body ?? {};
-  if (!b.symbol || !b.baseCoinId || !b.quoteCoinId) {
-    res.status(400).json({ error: "symbol, baseCoinId, quoteCoinId required" });
+  const parsed = CreatePairBody.safeParse(req.body ?? {});
+  if (!parsed.success) {
+    const first = parsed.error.issues[0];
+    res.status(400).json({ error: first?.message || "Invalid input", field: first?.path?.join(".") });
     return;
   }
+  const d = parsed.data;
   const [p] = await db.insert(pairsTable).values({
-    symbol: String(b.symbol).toUpperCase(),
-    baseCoinId: Number(b.baseCoinId),
-    quoteCoinId: Number(b.quoteCoinId),
-    minQty: String(b.minQty ?? "0"),
-    maxQty: String(b.maxQty ?? "0"),
-    pricePrecision: Number(b.pricePrecision ?? 2),
-    qtyPrecision: Number(b.qtyPrecision ?? 4),
-    takerFee: String(b.takerFee ?? "0.001"),
-    makerFee: String(b.makerFee ?? "0.001"),
-    tradingEnabled: b.tradingEnabled ?? true,
-    futuresEnabled: b.futuresEnabled ?? false,
-    tradingStartAt: b.tradingStartAt ? new Date(b.tradingStartAt) : null,
-    futuresStartAt: b.futuresStartAt ? new Date(b.futuresStartAt) : null,
-    description: b.description ?? null,
-    status: b.status ?? "active",
+    symbol:         d.symbol,
+    baseCoinId:     d.baseCoinId,
+    quoteCoinId:    d.quoteCoinId,
+    minQty:         String(d.minQty),
+    maxQty:         String(d.maxQty),
+    pricePrecision: d.pricePrecision,
+    qtyPrecision:   d.qtyPrecision,
+    takerFee:       String(d.takerFee),
+    makerFee:       String(d.makerFee),
+    tradingEnabled: d.tradingEnabled,
+    futuresEnabled: d.futuresEnabled,
+    tradingStartAt: d.tradingStartAt ? new Date(d.tradingStartAt) : null,
+    futuresStartAt: d.futuresStartAt ? new Date(d.futuresStartAt) : null,
+    description:    d.description ?? null,
+    status:         d.status,
   }).returning();
   res.status(201).json(p);
 });
