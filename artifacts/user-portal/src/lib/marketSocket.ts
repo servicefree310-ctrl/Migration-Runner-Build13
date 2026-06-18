@@ -107,6 +107,8 @@ class MarketSocket {
   private latestTickers: Record<string, NormalizedTicker> = {};
   private latestInrRate = 0;
   private inrRateListeners = new Set<(rate: number) => void>();
+  private connected = false;
+  private connectedListeners = new Set<(v: boolean) => void>();
   private closed = false;
 
   constructor() {
@@ -127,6 +129,7 @@ class MarketSocket {
     }
     this.ws.onopen = () => {
       this.backoff = 1000;
+      if (!this.connected) { this.connected = true; this.connectedListeners.forEach(cb => cb(true)); }
       this.startPing();
       // Re-send all active subscriptions
       for (const sub of this.subs.values()) this.sendSub(sub);
@@ -137,6 +140,7 @@ class MarketSocket {
       this.handleMessage(payload);
     };
     this.ws.onclose = () => {
+      if (this.connected) { this.connected = false; this.connectedListeners.forEach(cb => cb(false)); }
       this.cleanupTimers();
       this.scheduleReconnect();
     };
@@ -280,6 +284,20 @@ class MarketSocket {
     return () => { this.tickerListeners.delete(cb); };
   }
 
+  private setConnected(v: boolean) {
+    if (this.connected === v) return;
+    this.connected = v;
+    for (const cb of this.connectedListeners) cb(v);
+  }
+
+  isConnected() { return this.connected; }
+
+  subscribeConnected(cb: (v: boolean) => void): () => void {
+    this.connectedListeners.add(cb);
+    cb(this.connected);
+    return () => { this.connectedListeners.delete(cb); };
+  }
+
   getLatestTickers() { return this.latestTickers; }
   getInrRate() { return this.latestInrRate; }
 
@@ -291,6 +309,15 @@ class MarketSocket {
 }
 
 export const marketSocket = typeof window !== "undefined" ? new MarketSocket() : (null as any);
+
+export function useWsConnected() {
+  const [connected, setConnected] = useState<boolean>(() => marketSocket?.isConnected() ?? false);
+  useEffect(() => {
+    if (!marketSocket) return;
+    return marketSocket.subscribeConnected(setConnected);
+  }, []);
+  return connected;
+}
 
 export function useInrRate() {
   const [rate, setRate] = useState<number>(() => marketSocket?.getInrRate() || 0);

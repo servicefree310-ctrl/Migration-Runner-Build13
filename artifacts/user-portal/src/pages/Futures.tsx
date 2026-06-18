@@ -3,6 +3,7 @@ import {
   useTicker,
   useTickers,
   useRecentTrades,
+  useWsConnected,
   decodeSymbol,
   encodeSymbol,
 } from "@/lib/marketSocket";
@@ -356,6 +357,7 @@ export default function Futures() {
   const vol = ticker?.volume || 0;
   const quoteVol = ticker?.quoteVolume || 0;
   const flash = useFlashOnChange(lastPx);
+  const wsConnected = useWsConnected();
 
   // ─── Wallet / collateral ─────────────────────
   const { data: walletData } = useQuery<any>({
@@ -796,7 +798,17 @@ export default function Futures() {
             </HeaderStat>
           )}
 
+          {/* Live heartbeat indicator */}
           <div className="ml-auto flex items-center gap-2 flex-shrink-0">
+            <span className="flex items-center gap-1 flex-shrink-0" title={wsConnected ? "Connected" : "Reconnecting…"}>
+              <span className={`relative flex h-1.5 w-1.5`}>
+                {wsConnected && <span className="animate-ping absolute inline-flex h-full w-full rounded-full opacity-75 bg-emerald-400" />}
+                <span className={`relative inline-flex rounded-full h-1.5 w-1.5 ${wsConnected ? "bg-emerald-500" : "bg-amber-400"}`} />
+              </span>
+              <span className={`text-[9px] font-bold tracking-widest uppercase hidden sm:inline ${wsConnected ? "text-emerald-500" : "text-amber-400"}`}>
+                {wsConnected ? "Live" : "…"}
+              </span>
+            </span>
             <span className="hidden sm:inline text-[10px] uppercase tracking-wider text-muted-foreground font-medium">View</span>
             <div className="inline-flex rounded-md border border-border bg-card overflow-hidden">
               <button

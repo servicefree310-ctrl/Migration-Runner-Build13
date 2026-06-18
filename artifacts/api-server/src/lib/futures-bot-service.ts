@@ -79,7 +79,7 @@ async function getBotUserId(): Promise<number | null> {
 
 // ── Bot constants ─────────────────────────────────────────────────────────────
 const FUTURES_LEVERAGE    = 1;          // 1× — simplest for synthetic liquidity
-const MAX_ORDER_AGE_MS    = 60_000;     // cancel orders older than 60 s
+const MAX_ORDER_AGE_MS    = 15_000;     // cancel orders older than 15 s — keeps spread tight
 
 // ── Per-pair bot tick ─────────────────────────────────────────────────────────
 async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
@@ -222,36 +222,27 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
 }
 
 // ── Market-taker for trade-history generation ─────────────────────────────────
-// Every ~30s, inserts a synthetic futures_trades row for the pair so the
-// "Recent Trades" panel shows live data.
+// Every ~5s, inserts 1-3 synthetic futures_trades rows for the pair so the
+// "Recent Trades" panel shows high-frequency live data.
 //
 // The Go engine has self-trade prevention — a bot user cannot take from its own
-// resting limit orders. We therefore bypass Go entirely and insert the trade
-// record directly. The fill price is derived from the current orderbook (best
-// ask for buys, best bid for sells) so the printed price is realistic.
-const TAKER_INTERVAL_MS = 30_000;
+// resting limit orders. We bypass Go and insert trade records directly.
+// Fill price comes from resting bot limit orders, keeping it realistic.
+const TAKER_INTERVAL_MS = 5_000;
 const takerLastFired   = new Map<number, number>(); // pairId → timestamp
 
-async function maybeFireMarketTaker(
-  bot:     any,
-  userId:  number,
-  pairId:  number,
-  baseSym: string,
+async function fireSyntheticTrade(
+  userId:   number,
+  pairId:   number,
+  baseSym:  string,
   quoteSym: string,
-  mid:     number,
+  mid:      number,
+  orderSize: number,
+  side:     "buy" | "sell",
 ): Promise<void> {
-  const last = takerLastFired.get(pairId) ?? 0;
-  if (Date.now() - last < TAKER_INTERVAL_MS) return;
-  takerLastFired.set(pairId, Date.now());
-
-  // Alternate buy/sell so both sides appear in the feed.
-  const tickIndex = Math.floor(Date.now() / TAKER_INTERVAL_MS);
-  const side: "buy" | "sell" = (tickIndex + pairId) % 2 === 0 ? "buy" : "sell";
   const makerSide: "buy" | "sell" = side === "buy" ? "sell" : "buy";
-  const qty = Math.max(0.0001, Number(bot.orderSize ?? 0.01) * 0.5);
 
   // Use a resting bot limit order on the opposite side as the "maker".
-  // This avoids any FK issues — the order ID exists in the table.
   const [makerOrder] = await db
     .select({ id: futuresOrdersTable.id, price: futuresOrdersTable.price })
     .from(futuresOrdersTable)
@@ -265,19 +256,23 @@ async function maybeFireMarketTaker(
 
   if (!makerOrder) return; // No resting liquidity yet — skip.
 
-  // Use the maker order's price as the fill price (realistic).
-  const fillPrice = Number(makerOrder.price) > 0 ? Number(makerOrder.price) : mid;
+  // Add tiny random noise to fill price for realism.
+  const basePx   = Number(makerOrder.price) > 0 ? Number(makerOrder.price) : mid;
+  const noise    = basePx * (Math.random() * 0.00004 - 0.00002); // ±0.002%
+  const fillPrice = Math.max(0.000001, basePx + noise);
 
-  // Create a synthetic FILLED taker order (isBot=1, no wallet ops).
+  // Random qty variation around orderSize.
+  const qty = Math.max(0.0001, orderSize * (0.3 + Math.random() * 1.4));
+
   const [takerRow] = await db.insert(futuresOrdersTable).values({
     userId,
     pairId,
     side,
     type:         "market",
-    price:        String(fillPrice),
+    price:        String(fillPrice.toFixed(8)),
     qty:          qty.toFixed(8),
     filledQty:    qty.toFixed(8),
-    avgFillPrice: String(fillPrice),
+    avgFillPrice: String(fillPrice.toFixed(8)),
     leverage:     FUTURES_LEVERAGE,
     marginType:   "isolated",
     marginLocked: "0",
@@ -287,7 +282,6 @@ async function maybeFireMarketTaker(
     isBot:        1,
   }).returning({ id: futuresOrdersTable.id });
 
-  // Insert the trade record directly — no Go engine (avoids self-trade block).
   await db.insert(futuresTradesTable).values({
     pairId,
     takerOrderId: takerRow.id,
@@ -295,21 +289,47 @@ async function maybeFireMarketTaker(
     takerUserId:  userId,
     makerUserId:  userId,
     takerSide:    side,
-    price:        String(fillPrice),
+    price:        String(fillPrice.toFixed(8)),
     qty:          qty.toFixed(8),
     takerFee:     "0",
     makerFee:     "0",
   });
 
-  // Broadcast via WS so live "Recent Trades" panel updates immediately.
   rPublish(`trades.${baseSym}/${quoteSym}`, {
     price: fillPrice,
     qty,
     side,
     ts:   Date.now(),
   }).catch(() => null);
+}
 
-  logger.info({ pairId, side, qty, fillPrice }, "futures-bot-taker: synthetic trade inserted");
+async function maybeFireMarketTaker(
+  bot:     any,
+  userId:  number,
+  pairId:  number,
+  baseSym: string,
+  quoteSym: string,
+  mid:     number,
+): Promise<void> {
+  const last = takerLastFired.get(pairId) ?? 0;
+  if (Date.now() - last < TAKER_INTERVAL_MS) return;
+  takerLastFired.set(pairId, Date.now());
+
+  const orderSize = Math.max(0.0001, Number(bot.orderSize ?? 0.01) * 0.4);
+
+  // Fire 2–4 rapid trades per interval — burst effect like real markets.
+  const burstCount = 2 + Math.floor(Math.random() * 3); // 2, 3, or 4
+  for (let i = 0; i < burstCount; i++) {
+    // Alternate sides with slight buy bias (55% buys).
+    const side: "buy" | "sell" = Math.random() < 0.55 ? "buy" : "sell";
+    try {
+      await fireSyntheticTrade(userId, pairId, baseSym, quoteSym, mid, orderSize, side);
+    } catch (err: any) {
+      logger.warn({ pairId, i, err: err?.message }, "futures-bot-taker: trade insert failed");
+    }
+  }
+
+  logger.info({ pairId, burstCount }, "futures-bot-taker: burst trades inserted");
 }
 
 // ── Service loop ──────────────────────────────────────────────────────────────
@@ -344,7 +364,7 @@ async function tick(): Promise<void> {
   }
 }
 
-export function startFuturesBotService(intervalMs = 8000): void {
+export function startFuturesBotService(intervalMs = 4000): void {
   if (started) return;
   started = true;
   // 6 s startup delay — let price feeds + Go engine initialise first.
