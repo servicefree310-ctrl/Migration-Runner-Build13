@@ -56,6 +56,7 @@ import {
   BookOpen,
   Moon,
   Sun,
+  Video,
   type LucideIcon,
 } from "lucide-react";
 import { ZebvixLogo } from "@/components/ZebvixLogo";
@@ -272,9 +273,10 @@ const MORE_MENU: MoreSectionDef[] = [
     label: "Promotion",
     icon: Gift,
     items: [
-      { href: "/announcements", label: "Announcements",  desc: "Stay updated with the latest news and updates",       icon: Megaphone },
-      { href: "/news",          label: "News & Insights", desc: "Market analysis, product launches and tutorials",    icon: Sparkles },
-      { href: "/tutorials",     label: "Tutorials",       desc: "Step-by-step video guides for every feature",        icon: BookOpen },
+      { href: "/announcements",    label: "Announcements",    desc: "Stay updated with the latest news and updates",        icon: Megaphone },
+      { href: "/news",             label: "News & Insights",  desc: "Market analysis, product launches and tutorials",      icon: Sparkles },
+      { href: "/tutorials",        label: "Tutorials",         desc: "Step-by-step video guides for every feature",          icon: BookOpen },
+      { href: "/creator-rewards",  label: "Creator Rewards",   desc: "Make a video about Zebvix and earn USDT rewards",      icon: Video, badge: "EARN" },
     ],
     itemGates: {
       "/announcements": (f) => f.showAnnouncements,
@@ -897,6 +899,11 @@ export function AppHeader() {
                   <DropdownMenuItem asChild>
                     <Link href="/invite" className="cursor-pointer">
                       <Gift className="h-4 w-4 mr-2" /> Invite & Earn
+                    </Link>
+                  </DropdownMenuItem>
+                  <DropdownMenuItem asChild>
+                    <Link href="/creator-rewards" className="cursor-pointer">
+                      <Video className="h-4 w-4 mr-2 text-amber-400" /> Creator Rewards
                     </Link>
                   </DropdownMenuItem>
                   <DropdownMenuItem asChild>
