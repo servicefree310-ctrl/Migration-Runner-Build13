@@ -115,6 +115,44 @@ router.get("/creator-rewards/settings", async (_req, res): Promise<void> => {
   });
 });
 
+/**
+ * GET /creator-rewards/leaderboard (public)
+ * Top creators by total USDT earned. Usernames are partially masked for privacy.
+ */
+function maskName(name: string): string {
+  const clean = name.trim();
+  if (!clean) return "User**";
+  const half = Math.max(2, Math.ceil(clean.length * 0.5));
+  return clean.slice(0, half) + "**";
+}
+
+router.get("/creator-rewards/leaderboard", async (req, res): Promise<void> => {
+  const limit = Math.min(20, Number(req.query.limit) || 10);
+  const rows = await db
+    .select({
+      userId:       creatorSubmissionsTable.userId,
+      username:     usersTable.name,
+      email:        usersTable.email,
+      videos:       count(creatorSubmissionsTable.id),
+      totalViews:   sum(creatorSubmissionsTable.views),
+      totalRewards: sql<number>`SUM(${creatorSubmissionsTable.baseReward}::numeric + ${creatorSubmissionsTable.bonusPaid}::numeric)`,
+    })
+    .from(creatorSubmissionsTable)
+    .leftJoin(usersTable, eq(creatorSubmissionsTable.userId, usersTable.id))
+    .where(eq(creatorSubmissionsTable.status, "approved"))
+    .groupBy(creatorSubmissionsTable.userId, usersTable.name, usersTable.email)
+    .orderBy(desc(sql`SUM(${creatorSubmissionsTable.baseReward}::numeric + ${creatorSubmissionsTable.bonusPaid}::numeric)`))
+    .limit(limit);
+
+  res.json(rows.map((r, i) => ({
+    rank:         i + 1,
+    username:     maskName(r.username || r.email?.split("@")[0] || "User"),
+    videos:       Number(r.videos),
+    totalViews:   Number(r.totalViews) || 0,
+    totalRewards: Number(r.totalRewards) || 0,
+  })));
+});
+
 // ── Admin routes ───────────────────────────────────────────────────────────────
 
 /**

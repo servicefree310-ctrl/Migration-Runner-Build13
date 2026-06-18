@@ -35,7 +35,7 @@ const CURATED: Announcement[] = [
     body: "Post videos about Zebvix on YouTube, Instagram, or TikTok and earn real USDT rewards. Get a base reward per approved video plus milestone bonuses at 1K, 5K, and 10K views.",
     date: "2026-06-18",
     pinned: true,
-    link: { href: "/more/creator-rewards", label: "Submit your video" },
+    link: { href: "/creator-rewards", label: "Submit your video" },
   },
   {
     id: "welcome",

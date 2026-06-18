@@ -9,8 +9,8 @@ import {
   Video, Upload, Link2, Bot, CheckCircle2, Star, Trophy,
   Play, Youtube, Instagram, Twitter, Facebook, ExternalLink,
   TrendingUp, Users, Coins, ChevronRight, Eye, Clock,
-  AlertCircle, Camera, Send, Award, Zap, Flame, Crown,
-  Shield, Info, ArrowRight, BarChart3, Globe, Copy,
+  AlertCircle, Send, Award, Zap, Flame, Crown,
+  Shield, Info, ArrowRight, BarChart3, Globe,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -47,22 +47,19 @@ type LeaderEntry = {
   username: string;
   videos: number;
   totalViews: number;
-  totalEarned: number;
+  totalRewards: number;
 };
 
-// ── Mock leaderboard (static for now — replace with real API later) ──────────
-const MOCK_LEADERS: LeaderEntry[] = [
-  { rank: 1, username: "crypto_vik**",   videos: 9,  totalViews: 284000, totalEarned: 340 },
-  { rank: 2, username: "zebvix_ar**",    videos: 7,  totalViews: 198000, totalEarned: 260 },
-  { rank: 3, username: "fintech_sh**",   videos: 6,  totalViews: 154000, totalEarned: 200 },
-  { rank: 4, username: "trade_mo**",     videos: 5,  totalViews: 120000, totalEarned: 175 },
-  { rank: 5, username: "reels_sa**",     videos: 4,  totalViews:  89000, totalEarned: 130 },
-  { rank: 6, username: "zbx_an**",       videos: 4,  totalViews:  76000, totalEarned: 120 },
-  { rank: 7, username: "cryptoqu**",     videos: 3,  totalViews:  61000, totalEarned:  90 },
-  { rank: 8, username: "shorts_ri**",    videos: 3,  totalViews:  48000, totalEarned:  80 },
-  { rank: 9, username: "trader_pr**",    videos: 2,  totalViews:  37000, totalEarned:  60 },
-  { rank: 10, username: "zebvixfan**",   videos: 2,  totalViews:  29000, totalEarned:  50 },
-];
+type ProgramSettings = {
+  programEnabled: boolean;
+  baseRewardUsdt: number;
+  referralRewardUsdt: number;
+  bonus1kUsdt: number;
+  bonus100kUsdt: number;
+  bonus1mUsdt: number;
+  minVideoDurationSec: number;
+  maxSubmissionsPerUser: number;
+};
 
 const STEPS = [
   { icon: Video,       color: "from-amber-500 to-yellow-400",   title: "Create Video",        body: "Record a short video (≥ 15 sec) about Zebvix — trading, features, or your experience." },
@@ -72,10 +69,10 @@ const STEPS = [
   { icon: CheckCircle2,color: "from-amber-400 to-yellow-300",   title: "Reward Approved",     body: "USDT credited directly to your spot wallet. Bonus rewards unlocked as views grow." },
 ];
 
-const REWARD_MILESTONES = [
-  { views: 1_000,  bonus: 20,  icon: TrendingUp, label: "1K views" },
-  { views: 5_000,  bonus: 50,  icon: Zap,        label: "5K views" },
-  { views: 10_000, bonus: 100, icon: Flame,       label: "10K views" },
+const DEFAULT_MILESTONES = [
+  { views: 1_000,       bonus: 1,    icon: TrendingUp, label: "1K views" },
+  { views: 100_000,     bonus: 100,  icon: Zap,        label: "100K views" },
+  { views: 1_000_000,   bonus: 1000, icon: Flame,       label: "1M views" },
 ];
 
 const PLATFORMS = [
@@ -195,9 +192,25 @@ export default function CreatorRewards() {
   const [videoUrl, setVideoUrl] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
-  const [screenshotFile, setScreenshotFile] = useState<File | null>(null);
-  const [screenshotPreview, setScreenshotPreview] = useState<string | null>(null);
-  const fileRef = useRef<HTMLInputElement>(null);
+  const [screenshotUrl, setScreenshotUrl] = useState("");
+
+  const { data: settings } = useQuery<ProgramSettings>({
+    queryKey: ["creator-rewards-settings"],
+    queryFn: () => get<ProgramSettings>("/creator-rewards/settings"),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const { data: leaderboard = [], isLoading: lbLoading } = useQuery<LeaderEntry[]>({
+    queryKey: ["creator-rewards-leaderboard"],
+    queryFn: () => get<LeaderEntry[]>("/creator-rewards/leaderboard?limit=10"),
+    staleTime: 5 * 60 * 1000,
+  });
+
+  const REWARD_MILESTONES = settings ? [
+    { views: 1_000,     bonus: settings.bonus1kUsdt,   icon: TrendingUp, label: "1K views" },
+    { views: 100_000,   bonus: settings.bonus100kUsdt, icon: Zap,        label: "100K views" },
+    { views: 1_000_000, bonus: settings.bonus1mUsdt,   icon: Flame,      label: "1M views" },
+  ] : DEFAULT_MILESTONES;
 
   const { data: submissions, isLoading: subLoading, refetch } = useQuery<Submission[]>({
     queryKey: ["creator-rewards", "submissions", user?.id],
@@ -207,33 +220,20 @@ export default function CreatorRewards() {
   });
 
   const submitMutation = useMutation({
-    mutationFn: async () => {
-      const formData = new FormData();
-      formData.append("platform", platform);
-      formData.append("videoUrl", videoUrl);
-      formData.append("title", title);
-      formData.append("description", description);
-      if (screenshotFile) formData.append("screenshot", screenshotFile);
-      return post("/creator-rewards/submit", formData);
-    },
+    mutationFn: () => post("/creator-rewards/submit", {
+      platform,
+      videoUrl: videoUrl.trim(),
+      title: title.trim(),
+      description: description.trim(),
+      ...(screenshotUrl.trim() ? { screenshotUrl: screenshotUrl.trim() } : {}),
+    }),
     onSuccess: () => {
       toast.success("Submission received! Review takes up to 48 hours.", { duration: 5000 });
-      setPlatform(""); setVideoUrl(""); setTitle(""); setDescription("");
-      setScreenshotFile(null); setScreenshotPreview(null);
+      setPlatform(""); setVideoUrl(""); setTitle(""); setDescription(""); setScreenshotUrl("");
       refetch();
     },
-    onError: () => toast.error("Failed to submit. Please try again."),
+    onError: (err: any) => toast.error(err?.message ?? "Failed to submit. Please try again."),
   });
-
-  function handleScreenshot(e: React.ChangeEvent<HTMLInputElement>) {
-    const f = e.target.files?.[0];
-    if (!f) return;
-    if (f.size > 5 * 1024 * 1024) { toast.error("Screenshot must be under 5 MB."); return; }
-    setScreenshotFile(f);
-    const reader = new FileReader();
-    reader.onload = (ev) => setScreenshotPreview(ev.target?.result as string);
-    reader.readAsDataURL(f);
-  }
 
   const canSubmit = platform && videoUrl.trim() && title.trim() && description.trim().length >= 20;
 
@@ -402,7 +402,7 @@ export default function CreatorRewards() {
           {/* progress bar illustration */}
           <div className="mt-5">
             <div className="flex justify-between text-[10px] text-zinc-600 mb-1.5">
-              <span>0</span><span>1K</span><span>5K</span><span>10K views</span>
+              <span>0</span><span>1K</span><span>100K</span><span>1M views</span>
             </div>
             <div className="h-2 rounded-full bg-zinc-800 overflow-hidden">
               <div
@@ -522,31 +522,20 @@ export default function CreatorRewards() {
                   </div>
                 </div>
 
-                {/* Screenshot upload */}
+                {/* Screenshot URL */}
                 <div className="space-y-1.5">
                   <Label className="text-xs text-zinc-400 uppercase tracking-wider font-semibold">
-                    Screenshot / Thumbnail
-                    <span className="ml-1 text-zinc-600 normal-case font-normal">(optional, max 5 MB)</span>
+                    Screenshot URL
+                    <span className="ml-1 text-zinc-600 normal-case font-normal">(optional)</span>
                   </Label>
-                  <div
-                    onClick={() => !user ? undefined : fileRef.current?.click()}
-                    className={cn(
-                      "relative rounded-xl border-2 border-dashed transition-all cursor-pointer overflow-hidden",
-                      screenshotPreview ? "border-amber-500/40" : "border-zinc-700 hover:border-amber-500/40",
-                      !user && "opacity-40 cursor-not-allowed",
-                    )}
-                  >
-                    {screenshotPreview ? (
-                      <img src={screenshotPreview} alt="preview" className="w-full max-h-48 object-cover" />
-                    ) : (
-                      <div className="flex flex-col items-center gap-2 py-8 text-zinc-600">
-                        <Camera className="h-8 w-8" />
-                        <span className="text-sm">Click to upload screenshot</span>
-                        <span className="text-xs">PNG, JPG, WebP</span>
-                      </div>
-                    )}
-                  </div>
-                  <input ref={fileRef} type="file" accept="image/*" className="hidden" onChange={handleScreenshot} disabled={!user} />
+                  <Input
+                    value={screenshotUrl}
+                    onChange={(e) => setScreenshotUrl(e.target.value)}
+                    placeholder="https://i.imgur.com/your-screenshot.jpg"
+                    disabled={!user}
+                    className="bg-zinc-800/60 border-zinc-700 text-white placeholder:text-zinc-600 rounded-xl h-11"
+                  />
+                  <p className="text-[11px] text-zinc-600">Upload your thumbnail/screenshot to Imgur or any image host and paste the link.</p>
                 </div>
 
                 <Button
@@ -726,69 +715,87 @@ export default function CreatorRewards() {
               </div>
 
               {/* Top 3 podium */}
-              <div className="grid grid-cols-3 gap-4 p-6 border-b border-zinc-800/50">
-                {[MOCK_LEADERS[1], MOCK_LEADERS[0], MOCK_LEADERS[2]].map((entry, i) => {
-                  const podiumH = i === 1 ? "h-24" : "h-16";
-                  const colors  = i === 0 ? "from-zinc-500/30 to-zinc-600/10 border-zinc-500/30" :
-                                  i === 1 ? "from-amber-500/30 to-amber-600/10 border-amber-500/40" :
-                                            "from-orange-500/25 to-orange-600/10 border-orange-500/30";
-                  const label   = i === 1 ? "🥇 1st" : i === 0 ? "🥈 2nd" : "🥉 3rd";
-                  return (
-                    <div key={entry.rank} className={`flex flex-col items-center gap-2 ${i === 1 ? "order-2 md:order-first" : ""}`}>
-                      <div className={`w-full rounded-xl border bg-gradient-to-b ${colors} ${podiumH} flex items-center justify-center`}>
-                        <span className="text-xs font-bold text-zinc-300">{label}</span>
+              {lbLoading ? (
+                <div className="p-6 border-b border-zinc-800/50 grid grid-cols-3 gap-4">
+                  {[...Array(3)].map((_, i) => <Skeleton key={i} className="h-24 rounded-xl bg-zinc-800" />)}
+                </div>
+              ) : leaderboard.length >= 3 ? (
+                <div className="grid grid-cols-3 gap-4 p-6 border-b border-zinc-800/50">
+                  {[leaderboard[1], leaderboard[0], leaderboard[2]].map((entry, i) => {
+                    const podiumH = i === 1 ? "h-24" : "h-16";
+                    const colors  = i === 0 ? "from-zinc-500/30 to-zinc-600/10 border-zinc-500/30" :
+                                    i === 1 ? "from-amber-500/30 to-amber-600/10 border-amber-500/40" :
+                                              "from-orange-500/25 to-orange-600/10 border-orange-500/30";
+                    const label   = i === 1 ? "🥇 1st" : i === 0 ? "🥈 2nd" : "🥉 3rd";
+                    if (!entry) return null;
+                    return (
+                      <div key={entry.rank} className="flex flex-col items-center gap-2">
+                        <div className={`w-full rounded-xl border bg-gradient-to-b ${colors} ${podiumH} flex items-center justify-center`}>
+                          <span className="text-xs font-bold text-zinc-300">{label}</span>
+                        </div>
+                        <div className="text-center">
+                          <div className="text-xs font-bold text-white">{entry.username}</div>
+                          <div className="text-[11px] text-amber-400 font-semibold">{entry.totalRewards} USDT</div>
+                          <div className="text-[10px] text-zinc-600">{fmtViews(entry.totalViews)} views</div>
+                        </div>
                       </div>
-                      <div className="text-center">
-                        <div className="text-xs font-bold text-white">{entry.username}</div>
-                        <div className="text-[11px] text-amber-400 font-semibold">{entry.totalEarned} USDT</div>
-                        <div className="text-[10px] text-zinc-600">{fmtViews(entry.totalViews)} views</div>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
+                    );
+                  })}
+                </div>
+              ) : null}
 
               {/* Full table */}
-              <div className="overflow-x-auto">
-                <table className="w-full text-sm">
-                  <thead className="bg-zinc-800/60 text-[11px] uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
-                    <tr>
-                      <th className="text-center px-5 py-3 font-semibold w-14">Rank</th>
-                      <th className="text-left px-5 py-3 font-semibold">Creator</th>
-                      <th className="text-right px-5 py-3 font-semibold">Videos</th>
-                      <th className="text-right px-5 py-3 font-semibold">Total Views</th>
-                      <th className="text-right px-5 py-3 font-semibold">Earned</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-zinc-800/60">
-                    {MOCK_LEADERS.map((entry) => (
-                      <tr
-                        key={entry.rank}
-                        className={cn(
-                          "transition-colors",
-                          entry.rank === 1 ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-zinc-800/30",
-                        )}
-                      >
-                        <td className="px-5 py-3.5 text-center">
-                          <div className="flex items-center justify-center"><Medal rank={entry.rank} /></div>
-                        </td>
-                        <td className="px-5 py-3.5 font-semibold text-zinc-200">{entry.username}</td>
-                        <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums">{entry.videos}</td>
-                        <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums font-mono text-xs">
-                          <span className="flex items-center justify-end gap-1">
-                            <Eye className="h-3 w-3" />{fmtViews(entry.totalViews)}
-                          </span>
-                        </td>
-                        <td className="px-5 py-3.5 text-right font-bold tabular-nums">
-                          <span className={entry.rank <= 3 ? "text-amber-400" : "text-emerald-400"}>
-                            {entry.totalEarned} USDT
-                          </span>
-                        </td>
+              {lbLoading ? (
+                <div className="p-6 space-y-3">
+                  {[...Array(5)].map((_, i) => <Skeleton key={i} className="h-10 w-full rounded-lg bg-zinc-800" />)}
+                </div>
+              ) : leaderboard.length === 0 ? (
+                <div className="p-12 text-center">
+                  <Trophy className="h-10 w-10 text-zinc-700 mx-auto mb-3" />
+                  <div className="text-sm text-zinc-500">No approved videos yet — be the first on the leaderboard!</div>
+                </div>
+              ) : (
+                <div className="overflow-x-auto">
+                  <table className="w-full text-sm">
+                    <thead className="bg-zinc-800/60 text-[11px] uppercase tracking-wider text-zinc-500 border-b border-zinc-800">
+                      <tr>
+                        <th className="text-center px-5 py-3 font-semibold w-14">Rank</th>
+                        <th className="text-left px-5 py-3 font-semibold">Creator</th>
+                        <th className="text-right px-5 py-3 font-semibold">Videos</th>
+                        <th className="text-right px-5 py-3 font-semibold">Total Views</th>
+                        <th className="text-right px-5 py-3 font-semibold">Earned</th>
                       </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+                    </thead>
+                    <tbody className="divide-y divide-zinc-800/60">
+                      {leaderboard.map((entry) => (
+                        <tr
+                          key={entry.rank}
+                          className={cn(
+                            "transition-colors",
+                            entry.rank === 1 ? "bg-amber-500/5 hover:bg-amber-500/10" : "hover:bg-zinc-800/30",
+                          )}
+                        >
+                          <td className="px-5 py-3.5 text-center">
+                            <div className="flex items-center justify-center"><Medal rank={entry.rank} /></div>
+                          </td>
+                          <td className="px-5 py-3.5 font-semibold text-zinc-200">{entry.username}</td>
+                          <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums">{entry.videos}</td>
+                          <td className="px-5 py-3.5 text-right text-zinc-400 tabular-nums font-mono text-xs">
+                            <span className="flex items-center justify-end gap-1">
+                              <Eye className="h-3 w-3" />{fmtViews(entry.totalViews)}
+                            </span>
+                          </td>
+                          <td className="px-5 py-3.5 text-right font-bold tabular-nums">
+                            <span className={entry.rank <= 3 ? "text-amber-400" : "text-emerald-400"}>
+                              {entry.totalRewards} USDT
+                            </span>
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
               <div className="p-4 text-center text-[11px] text-zinc-600 border-t border-zinc-800">
                 Usernames partially masked for privacy · Rankings refresh every 24 hours
               </div>
