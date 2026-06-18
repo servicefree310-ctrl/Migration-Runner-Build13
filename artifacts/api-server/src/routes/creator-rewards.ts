@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { db, usersTable, creatorSubmissionsTable, creatorRewardSettingsTable } from "@workspace/db";
+import { db, usersTable, creatorSubmissionsTable, creatorRewardSettingsTable, walletsTable, walletLedgerTable, coinsTable } from "@workspace/db";
 import { eq, desc, count, sum, and, sql, ilike, or } from "drizzle-orm";
 import { requireAuth, requireRole } from "../middlewares/auth";
 import { z } from "zod/v4";
@@ -274,6 +274,62 @@ router.patch("/admin/creator-rewards/submissions/:id/status", requireAdmin, asyn
     .returning();
 
   if (!updated) { res.status(404).json({ error: "Submission not found" }); return; }
+
+  // ── Credit user's spot wallet when approved ───────────────────────────────
+  if (parsed.data.status === "approved") {
+    const rewardAmt = Number(settings.baseRewardUsdt);
+    try {
+      const [usdtCoin] = await db
+        .select({ id: coinsTable.id })
+        .from(coinsTable)
+        .where(eq(coinsTable.symbol, "USDT"))
+        .limit(1);
+
+      if (usdtCoin && rewardAmt > 0) {
+        const [walletRow] = await db
+          .insert(walletsTable)
+          .values({
+            userId:     updated.userId,
+            coinId:     usdtCoin.id,
+            walletType: "spot",
+            balance:    String(rewardAmt),
+            locked:     "0",
+          })
+          .onConflictDoUpdate({
+            target: [walletsTable.userId, walletsTable.walletType, walletsTable.coinId],
+            set: {
+              balance:   sql`${walletsTable.balance} + ${rewardAmt}`,
+              updatedAt: new Date(),
+            },
+          })
+          .returning({ balance: walletsTable.balance });
+
+        if (walletRow) {
+          const balanceAfter  = walletRow.balance;
+          const balanceBefore = String(Math.max(0, parseFloat(balanceAfter) - rewardAmt));
+          await db.insert(walletLedgerTable).values({
+            userId:        updated.userId,
+            coinId:        usdtCoin.id,
+            walletType:    "spot",
+            type:          "video_reward",
+            amount:        String(rewardAmt),
+            balanceBefore,
+            balanceAfter,
+            refType:       "creator_submission",
+            refId:         String(updated.id),
+            note:          `Creator Reward — video approved (${updated.platform}: ${updated.title})`,
+          }).catch(() => null);
+        }
+
+        req.log.info(
+          { submissionId: updated.id, userId: updated.userId, reward: rewardAmt },
+          "creator-reward: video_reward credited to spot wallet",
+        );
+      }
+    } catch (err) {
+      req.log.warn({ err, submissionId: updated.id }, "creator-reward: wallet credit failed (non-critical)");
+    }
+  }
 
   await logAdminAction(req, {
     action: "creator_submission.status",

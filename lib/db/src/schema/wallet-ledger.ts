@@ -24,6 +24,7 @@ export const ledgerTypeEnum = pgEnum("ledger_type", [
   "p2p_credit",
   "p2p_debit",
   "referral_bonus",
+  "video_reward",
   "admin_credit",
   "admin_debit",
   "convert",
