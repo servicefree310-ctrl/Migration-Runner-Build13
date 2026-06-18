@@ -290,15 +290,24 @@ export async function tryMatch(takerOrderId: number, opts?: { takerVipTier?: num
         // isTaker=1 marks the aggressive (incoming) side; isTaker=0 marks the
         // resting maker. Admin trade tape filters on isTaker=1 so exactly one
         // row per match appears, even when both sides are real users (not bots).
+        // counterOrderId cross-references the opposing order so callers can
+        // reconstruct the full match without a JOIN.
+        // gstPct/tdsPct snapshotted so invoices remain accurate if rates change.
         const [trade] = await tx.insert(tradesTable).values({
           orderId: taker.id, userId: taker.userId, pairId: pair.id,
           side: taker.side, price: String(tradePrice), qty: String(fillQty),
           fee: String(takerFee), tds: String(takerTds), isTaker: 1,
+          counterOrderId: maker.id,
+          gstPct: String(takerRates.gstPercent),
+          tdsPct: String(takerRates.tds * 100),
         }).returning();
         await tx.insert(tradesTable).values({
           orderId: maker.id, userId: maker.userId, pairId: pair.id,
           side: maker.side, price: String(tradePrice), qty: String(fillQty),
           fee: String(makerFee), tds: String(makerTds), isTaker: 0,
+          counterOrderId: taker.id,
+          gstPct: String(makerRates.gstPercent),
+          tdsPct: String(makerRates.tds * 100),
         });
 
         // Write wallet ledger entries for both sides (real users only, never bots).

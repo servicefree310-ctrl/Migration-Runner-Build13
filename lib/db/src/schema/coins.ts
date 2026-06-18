@@ -66,6 +66,7 @@ export const pairsTable = pgTable("pairs", {
   quoteCoinId: integer("quote_coin_id").notNull(),
   minQty: numeric("min_qty", { precision: 24, scale: 8 }).notNull().default("0"),
   maxQty: numeric("max_qty", { precision: 24, scale: 8 }).notNull().default("0"),
+  minNotional: numeric("min_notional", { precision: 24, scale: 8 }).notNull().default("0"),
   pricePrecision: integer("price_precision").notNull().default(2),
   qtyPrecision: integer("qty_precision").notNull().default(4),
   takerFee: numeric("taker_fee", { precision: 6, scale: 4 }).notNull().default("0.001"),

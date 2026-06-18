@@ -1,5 +1,5 @@
 import { Router, type IRouter } from "express";
-import { eq, and, or, desc, sql, inArray } from "drizzle-orm";
+import { eq, and, or, desc, lt, sql, inArray } from "drizzle-orm";
 import { z } from "zod";
 import { db, ordersTable, tradesTable, pairsTable, walletsTable, coinsTable, usersTable, settingsTable, futuresOrdersTable } from "@workspace/db";
 import { requireAuth } from "../middlewares/auth";
@@ -164,21 +164,27 @@ async function ensureWallet(tx: any, userId: number, coinId: number, walletType:
 router.get("/orders", requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
   const statusQ = (req.query.status as string) || "all";
+  // Cursor-based pagination: pass the `cursor` id from the last item of the
+  // previous page to fetch the next page (id DESC). Defaults to newest 100.
+  const cursorId = req.query.cursor ? Number(req.query.cursor) : null;
+  const pageLimit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
 
   // ── Spot orders ──────────────────────────────────────────────────────────
   const spotConds = [eq(ordersTable.userId, userId), eq(ordersTable.isBot, 0)] as any[];
   if (statusQ !== "all") spotConds.push(eq(ordersTable.status, statusQ));
+  if (cursorId) spotConds.push(lt(ordersTable.id, cursorId));
   const spotRows = await db.select().from(ordersTable)
     .where(and(...spotConds))
-    .orderBy(desc(ordersTable.createdAt))
-    .limit(200);
+    .orderBy(desc(ordersTable.id))
+    .limit(pageLimit);
 
   // ── Futures orders ───────────────────────────────────────────────────────
   const futConds = [eq(futuresOrdersTable.userId, userId), eq(futuresOrdersTable.isBot, 0)] as any[];
+  if (cursorId) futConds.push(lt(futuresOrdersTable.id, cursorId));
   const futRows = await db.select().from(futuresOrdersTable)
     .where(and(...futConds))
-    .orderBy(desc(futuresOrdersTable.createdAt))
-    .limit(200);
+    .orderBy(desc(futuresOrdersTable.id))
+    .limit(pageLimit);
 
   // Resolve pair symbols for futures
   const pairIds = [...new Set(futRows.map(r => r.pairId))];
@@ -224,17 +230,25 @@ router.get("/orders", requireAuth, async (req, res): Promise<void> => {
 
   const normalizedSpot = spotRows.map(r => ({ ...r, source: "spot" as const }));
 
-  // Merge and sort newest-first, cap at 300
+  // Merge and sort newest-first, cap at pageLimit * 2
   const merged = [...normalizedSpot, ...normalizedFut].sort(
     (a, b) => new Date(b.createdAt as any).getTime() - new Date(a.createdAt as any).getTime()
-  ).slice(0, 300);
+  ).slice(0, pageLimit * 2);
 
-  res.json(merged);
+  // Return cursor for next page: the smallest id in this page
+  const nextCursor = merged.length === pageLimit * 2
+    ? Math.min(...merged.map(o => o.id))
+    : null;
+
+  res.json({ data: merged, nextCursor, count: merged.length });
 });
 
 router.get("/trades", requireAuth, async (req, res): Promise<void> => {
   const userId = req.user!.id;
-  const limit = Math.min(500, Math.max(1, Number(req.query.limit) || 200));
+  const pageLimit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
+  // Cursor-based pagination: pass the `cursor` id from the last item of the
+  // previous page to fetch the next page (id DESC).
+  const cursorId = req.query.cursor ? Number(req.query.cursor) : null;
   // Optional symbol filter — accepts both "BTCUSDT" and "BTC/USDT" forms so
   // mobile + web can share the same call. Resolve to pairId server-side.
   const symbolRaw = String(req.query.symbol || "").toUpperCase().trim();
@@ -244,24 +258,26 @@ router.get("/trades", requireAuth, async (req, res): Promise<void> => {
     // is faster than a subselect IN (...) because it short-circuits per row.
     sql`NOT EXISTS (SELECT 1 FROM ${ordersTable} WHERE ${ordersTable.id} = ${tradesTable.orderId} AND ${ordersTable.isBot} = 1)`,
   ];
+  if (cursorId) conds.push(lt(tradesTable.id, cursorId));
   if (symbolRaw) {
     // Match the pair regardless of whether the DB stores "BTCINR" or "BTC/INR".
     // Strip slashes from BOTH sides at the SQL layer so we don't have to guess
     // the quote-asset length (INR is 3 chars, USDT is 4 — heuristic splitting
     // would mis-cleave 3-char quotes).
     const symCompact = symbolRaw.replace(/\//g, "");
-    if (!/^[A-Z0-9]{2,20}$/.test(symCompact)) { res.json([]); return; }
+    if (!/^[A-Z0-9]{2,20}$/.test(symCompact)) { res.json({ data: [], nextCursor: null, count: 0 }); return; }
     const [p] = await db.select().from(pairsTable)
       .where(sql`upper(replace(${pairsTable.symbol}, '/', '')) = ${symCompact}`)
       .limit(1);
-    if (!p) { res.json([]); return; }
+    if (!p) { res.json({ data: [], nextCursor: null, count: 0 }); return; }
     conds.push(eq(tradesTable.pairId, p.id));
   }
   const rows = await db.select().from(tradesTable)
     .where(and(...conds))
-    .orderBy(desc(tradesTable.createdAt))
-    .limit(limit);
-  res.json(rows);
+    .orderBy(desc(tradesTable.id))
+    .limit(pageLimit);
+  const nextCursor = rows.length === pageLimit ? rows[rows.length - 1]!.id : null;
+  res.json({ data: rows, nextCursor, count: rows.length });
 });
 
 // Per-order fill breakdown — exposes every individual maker fill that
@@ -401,6 +417,16 @@ export async function placeSpotOrder(opts: {
       }
       const minQty = Number(pair.minQty);
       if (minQty > 0 && qtyNum < minQty) { const e: any = new Error(`Min qty is ${minQty}`); e.code = 400; throw e; }
+      const maxQty = Number(pair.maxQty);
+      if (maxQty > 0 && qtyNum > maxQty) { const e: any = new Error(`Max qty is ${maxQty}`); e.code = 400; throw e; }
+      const minNotional = Number((pair as any).minNotional ?? 0);
+      if (minNotional > 0 && price != null) {
+        const notionalCheck = qtyNum * Number(price);
+        if (notionalCheck < minNotional) {
+          const e: any = new Error(`Order value too small — minimum notional is ${minNotional} ${(pair as any).quoteSymbol ?? ""}`);
+          e.code = 400; throw e;
+        }
+      }
 
       const fees = await getSpotFeeRates(vipTier);
       // IOC and FOK are aggressive (taker) even though they carry a limit price.
@@ -659,12 +685,12 @@ router.get("/orders/:id/invoice", requireAuth, async (req, res): Promise<void> =
   }
   const vwap = totalQty > 0 ? totalQuote / totalQty : 0;
 
-  // Read GST % at the time of invoicing (best-effort — the historical rate
-  // isn't snapshotted on each fill yet). If it differs from the rate used
-  // at fill-time, the split shown on the invoice is approximate but the
-  // grand totals (gross fee + TDS + net) still match what was settled.
+  // GST % — use the rate snapshotted on the FIRST fill (gstPct column added
+  // after the initial schema). Falls back to the current admin setting when
+  // the column is null (fills recorded before the schema migration).
+  const gstFromFill = Number(fills[0]?.gstPct ?? -1);
   const feeSettings = await loadFeeSettings();
-  const gstPct = Number(feeSettings.spotGstPercent || 0);
+  const gstPct = gstFromFill >= 0 ? gstFromFill : Number(feeSettings.spotGstPercent || 0);
   const baseFee = gstPct > 0 ? grossFee / (1 + gstPct / 100) : grossFee;
   const gstAmount = grossFee - baseFee;
 

@@ -49,12 +49,20 @@ export const tradesTable = pgTable("trades", {
   // one taker + one maker — so filtering isTaker=true gives exactly 1 row per
   // match for the trade tape / admin history without any duplicates.
   isTaker: integer("is_taker").notNull().default(0),
+  // The opposing order's id — for taker rows this is the maker's orderId and
+  // vice-versa. Lets the UI/admin reconstruct the full match without a JOIN.
+  counterOrderId: integer("counter_order_id"),
+  // GST % and TDS % snapshotted at fill-time so invoices are accurate even
+  // if the admin later changes the global rate settings.
+  gstPct: numeric("gst_pct", { precision: 8, scale: 4 }).notNull().default("0"),
+  tdsPct: numeric("tds_pct", { precision: 8, scale: 4 }).notNull().default("0"),
   createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
 }, (t) => ({
-  userIdx:      index("trades_user_id_idx").on(t.userId),
-  pairIdx:      index("trades_pair_id_idx").on(t.pairId),
-  orderIdx:     index("trades_order_id_idx").on(t.orderId),
-  createdAtIdx: index("trades_created_at_idx").on(t.createdAt),
+  userIdx:         index("trades_user_id_idx").on(t.userId),
+  pairIdx:         index("trades_pair_id_idx").on(t.pairId),
+  orderIdx:        index("trades_order_id_idx").on(t.orderId),
+  counterOrderIdx: index("trades_counter_order_id_idx").on(t.counterOrderId),
+  createdAtIdx:    index("trades_created_at_idx").on(t.createdAt),
 }));
 
 export type Trade = typeof tradesTable.$inferSelect;
