@@ -2272,7 +2272,11 @@ r.get("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => {
   // orders in their personal "Open Orders" / "Order History" lists.
   const conds: any[] = [eq(ordersTable.userId, userId), eq(ordersTable.isBot, 0)];
   if (statusRaw === "OPEN") {
-    conds.push(or(eq(ordersTable.status, "open"), eq(ordersTable.status, "partial"))!);
+    conds.push(or(
+      eq(ordersTable.status, "open"),
+      eq(ordersTable.status, "partial"),
+      eq(ordersTable.status, "pending_trigger"),
+    )!);
   } else if (statusRaw === "CLOSED") {
     conds.push(or(eq(ordersTable.status, "filled"), eq(ordersTable.status, "cancelled"))!);
   } else if (statusRaw !== "ALL") {
@@ -2343,9 +2347,14 @@ r.post("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => 
   const currency = String(body.currency ?? "").toUpperCase();
   const pair = String(body.pair ?? "").toUpperCase();
   const side = String(body.side ?? "").toLowerCase();
-  const type = String(body.type ?? "").toLowerCase();
+  // "stop" is the legacy UI alias — map to the canonical engine type
+  const rawType = String(body.type ?? "").toLowerCase();
+  const type = rawType === "stop" ? "stop_limit" : rawType;
   const amount = Number(body.amount ?? body.qty);
   const price = body.price != null ? Number(body.price) : undefined;
+  const stopPrice = body.stopPrice != null ? Number(body.stopPrice) : undefined;
+  const postOnly = type === "post_only" || body.postOnly === true;
+  const reduceOnly = body.reduceOnly === true;
 
   if (!currency || !pair) { res.status(400).json({ error: "currency and pair required" }); return; }
 
@@ -2364,9 +2373,10 @@ r.post("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => 
       userId, vipTier,
       pairId: p.id,
       side: side as "buy" | "sell",
-      type: type as "limit" | "market",
+      type: (postOnly ? "post_only" : type) as "limit" | "market" | "ioc" | "fok" | "post_only" | "stop_limit" | "stop_market",
       qty: amount,
       price,
+      stopPrice,
     });
     // Bicrypto/Flutter `OrderModel.fromJson` reads `amount` (not `qty`) and
     // `cost`; without explicit aliasing the client model decodes amount=0.

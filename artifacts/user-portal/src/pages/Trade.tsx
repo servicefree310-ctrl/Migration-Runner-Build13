@@ -543,7 +543,9 @@ export default function Trade() {
     refetchInterval: 10000,
   });
   const myTrades = useMemo(() => {
-    const rows = Array.isArray(myTradesData) ? myTradesData : [];
+    // /api/trades returns { data: [], nextCursor, count } — extract the array
+    const raw = myTradesData as any;
+    const rows: any[] = Array.isArray(raw) ? raw : Array.isArray(raw?.data) ? raw.data : [];
     return rows.map((r) => ({
       side: String(r.side || "").toLowerCase() as "buy" | "sell",
       price: Number(r.price ?? 0),
@@ -1783,8 +1785,9 @@ function OrdersTable({
                   <Badge variant="outline" className={`text-[9px] h-4 px-1.5 ${
                     status === "CLOSED" || status === "FILLED" ? "border-success/30 text-success bg-success/5"
                     : status === "CANCELED" || status === "CANCELLED" ? "border-muted-foreground/30 text-muted-foreground"
+                    : status === "PENDING_TRIGGER" ? "border-blue-500/30 text-blue-400 bg-blue-500/5"
                     : "border-amber-500/30 text-amber-400 bg-amber-500/5"
-                  }`}>{status}</Badge>
+                  }`}>{status === "PENDING_TRIGGER" ? "TRIGGER" : status}</Badge>
                 </td>
               )}
               <td className="px-2 py-1.5 text-right text-[10px] text-muted-foreground tabular-nums">
