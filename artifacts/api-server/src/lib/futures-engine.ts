@@ -1,6 +1,6 @@
 import {
   db, pairsTable, coinsTable, fundingRatesTable, futuresPositionsTable,
-  fundingPaymentsTable, walletsTable,
+  fundingPaymentsTable, walletsTable, walletLedgerTable,
 } from "@workspace/db";
 import { eq, and, sql, lte, isNull, inArray, or, gt } from "drizzle-orm";
 import { logger } from "./logger";
@@ -230,11 +230,27 @@ async function closeSLTP(
       eq(walletsTable.walletType, "futures"),
     )).for("update").limit(1);
     if (w) {
+      // Return the full position margin to balance, then apply net PnL after fee.
+      // The margin principal must be restored first (it was held in `locked`);
+      // only the net (pnl - fee) determines whether the user gains or loses on top.
+      const balBefore = Number(w.balance);
+      const balAfter  = Math.max(0, balBefore + margin + net);
       await trx.update(walletsTable).set({
         locked: sql`GREATEST(0, ${walletsTable.locked} - ${margin})`,
-        balance: sql`GREATEST(0, ${walletsTable.balance} + ${net})`,
+        balance: sql`GREATEST(0, ${walletsTable.balance} + ${margin} + ${net})`,
         updatedAt: new Date(),
       }).where(eq(walletsTable.id, w.id));
+      await trx.insert(walletLedgerTable).values({
+        userId: pos.userId,
+        coinId: pair.quoteCoinId,
+        walletType: "futures",
+        type: "futures_pnl",
+        amount: (margin + net).toFixed(8),
+        balanceBefore: w.balance,
+        balanceAfter: balAfter.toFixed(8),
+        refType: "futures_trade",
+        note: `${reason === "stop_loss" ? "Stop loss" : "Take profit"} @ ${mark.toFixed(8)} — margin=${margin.toFixed(8)}, pnl=${pnl.toFixed(8)}, fee=${fee.toFixed(8)}`,
+      });
     }
 
     const upd = await trx.update(futuresPositionsTable).set({

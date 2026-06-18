@@ -762,14 +762,14 @@ export async function applyFills(taker: any, match: any, pair: ResolvedPair): Pr
       await releaseMargin(tx, Number(taker.userId), pair.quoteCoinId, takerRefund);
     }
 
-    const positionIdForTaker = match.trades[match.trades.length - 1] ? undefined : taker.positionId;
-
     const [updated] = await tx.update(futuresOrdersTable).set({
       filledQty: String(takerFilledTotal),
       avgFillPrice: String(takerAvg),
       status: takerStatus,
       fee: String(takerFeeTotal),
-      positionId: positionIdForTaker ?? taker.positionId,
+      // Link taker order → its resulting position so invoice / history lookups work.
+      // lastTakerPosId is set on each fill; fall back to any pre-existing positionId.
+      positionId: lastTakerPosId ?? taker.positionId ?? undefined,
       updatedAt: new Date(),
     }).where(eq(futuresOrdersTable.id, taker.id)).returning();
     return updated;
