@@ -111,46 +111,31 @@ function TradeRow({ trade }: { trade: Trade }) {
 }
 
 /* ─── Growth Projection ──────────────────────────────────────────────────── */
-type CompoundMode = "daily" | "weekly" | "monthly" | "simple";
-
 function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRatePct: number }) {
-  const [mode, setMode] = useState<CompoundMode>("daily");
   const [customYears, setCustomYears] = useState("");
 
-  const annualRatePct  = dailyRatePct * 365;
-  const weeklyRatePct  = dailyRatePct * 7;          // effective weekly rate
-  const monthlyRatePct = dailyRatePct * 30.44;      // effective monthly rate
-  const compound       = mode !== "simple";
+  const annualRatePct = dailyRatePct * 365;
 
-  function project(days: number): number {
-    if (mode === "daily")   return balance * Math.pow(1 + dailyRatePct   / 100, days);
-    if (mode === "weekly")  return balance * Math.pow(1 + weeklyRatePct  / 100, days / 7);
-    if (mode === "monthly") return balance * Math.pow(1 + monthlyRatePct / 100, days / 30.44);
-    return balance * (1 + (annualRatePct / 100) * (days / 365));
+  function project(years: number): number {
+    return balance * (1 + (annualRatePct / 100) * years);
   }
 
   // Build data points for 10 years (every 6 months)
   const chartData = useMemo(() => {
-    const points: { month: string; daily: number; weekly: number; monthly: number; simple: number }[] = [];
+    const points: { month: string; value: number }[] = [];
     for (let m = 0; m <= 120; m += 6) {
-      const days = m * 30.44;
+      const years = (m * 30.44) / 365;
       const label = m === 0 ? "Now"
         : m < 12 ? `${m}M`
         : m % 12 === 0 ? `${m / 12}Y`
         : `${Math.floor(m / 12)}Y${m % 12}M`;
-      points.push({
-        month:   label,
-        daily:   +(balance * Math.pow(1 + dailyRatePct   / 100, days)).toFixed(0),
-        weekly:  +(balance * Math.pow(1 + weeklyRatePct  / 100, days / 7)).toFixed(0),
-        monthly: +(balance * Math.pow(1 + monthlyRatePct / 100, days / 30.44)).toFixed(0),
-        simple:  +(balance * (1 + (annualRatePct / 100) * (days / 365))).toFixed(0),
-      });
+      points.push({ month: label, value: +(balance * (1 + (annualRatePct / 100) * years)).toFixed(0) });
     }
     return points;
-  }, [balance, dailyRatePct, weeklyRatePct, monthlyRatePct, annualRatePct]);
+  }, [balance, annualRatePct]);
 
-  const proj1Y  = project(365);
-  const proj10Y = project(3650);
+  const proj1Y  = project(1);
+  const proj10Y = project(10);
 
   const gain1Y  = proj1Y  - balance;
   const gain10Y = proj10Y - balance;
@@ -158,7 +143,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
   const pct10Y  = balance > 0 ? (gain10Y / balance) * 100 : 0;
 
   const customYearsNum = parseFloat(customYears) || 0;
-  const projCustom  = customYearsNum > 0 ? project(customYearsNum * 365) : 0;
+  const projCustom  = customYearsNum > 0 ? project(customYearsNum) : 0;
   const gainCustom  = projCustom - balance;
   const pctCustom   = balance > 0 && projCustom > 0 ? (gainCustom / balance) * 100 : 0;
 
@@ -185,18 +170,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
             </div>
           </div>
         </div>
-        {/* Daily / Weekly / Simple toggle */}
-        <div className="flex items-center gap-1 rounded-lg border border-white/10 bg-white/5 p-0.5">
-          {([ ["daily", "Daily", "bg-amber-500 text-black"], ["weekly", "Weekly", "bg-violet-500 text-white"], ["monthly", "Monthly", "bg-rose-500 text-white"], ["simple", "Simple", "bg-sky-500/80 text-white"] ] as const).map(([m, label, active]) => (
-            <button
-              key={m}
-              onClick={() => setMode(m)}
-              className={`text-[11px] font-semibold px-3 py-1 rounded-md transition-all ${mode === m ? active : "text-muted-foreground hover:text-white"}`}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
+        <Badge className="text-[10px] bg-sky-500/15 text-sky-400 border-sky-500/30">Simple Interest</Badge>
       </div>
 
       {noBalance ? (
@@ -206,8 +180,8 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
             Pehle deposit karo — phir dekhein kitna badhega!
           </div>
           <div className="text-[11px] text-amber-400/70">
-            Example: ₹10,000 @ {dailyRatePct.toFixed(2)}%/day → 1 saal mein{" "}
-            {fmt(10000 * Math.pow(1 + dailyRatePct / 100, 365))}
+            Example: ₹10,000 @ {annualRatePct.toFixed(0)}%/year → 1 saal mein{" "}
+            {fmt(10000 * (1 + annualRatePct / 100))}
           </div>
         </div>
       ) : (
@@ -225,11 +199,6 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
                 <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
                   <Icon className="w-3.5 h-3.5" style={{ color: accent }} />
                   {label}
-                  {mode !== "simple" && (
-                    <Badge className="ml-auto text-[8px] px-1 py-0 border-0" style={{ background: `${accent}22`, color: accent }}>
-                      {mode === "weekly" ? "Weekly" : mode === "monthly" ? "Monthly" : "Daily"} Cmpd
-                    </Badge>
-                  )}
                 </div>
                 <div className="text-xl font-black text-white">{fmt(total)}</div>
                 <div className="flex items-center justify-between text-[11px]">
@@ -302,8 +271,8 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
               <AreaChart data={chartData} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
                 <defs>
                   <linearGradient id="growthGrad" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor={mode === "daily" ? "#f59e0b" : mode === "weekly" ? "#a78bfa" : mode === "monthly" ? "#f43f5e" : "#38bdf8"} stopOpacity={0.35} />
-                    <stop offset="100%" stopColor={mode === "daily" ? "#f59e0b" : mode === "weekly" ? "#a78bfa" : mode === "monthly" ? "#f43f5e" : "#38bdf8"} stopOpacity={0} />
+                    <stop offset="0%" stopColor="#38bdf8" stopOpacity={0.35} />
+                    <stop offset="100%" stopColor="#38bdf8" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid strokeDasharray="3 3" stroke="#ffffff08" />
@@ -314,12 +283,12 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
                 />
                 <Tooltip
                   contentStyle={{ background: "hsl(var(--card))", border: "1px solid hsl(var(--border))", borderRadius: 8, fontSize: 11 }}
-                  formatter={(v: any, name: string) => [fmt(Number(v)), name === "daily" ? "Daily Compound" : name === "weekly" ? "Weekly Compound" : name === "monthly" ? "Monthly Compound" : "Simple"]}
+                  formatter={(v: any) => [fmt(Number(v)), "Simple Interest"]}
                 />
                 <Area
                   type="monotone"
-                  dataKey={mode}
-                  stroke={mode === "daily" ? "#f59e0b" : mode === "weekly" ? "#a78bfa" : mode === "monthly" ? "#f43f5e" : "#38bdf8"}
+                  dataKey="value"
+                  stroke="#38bdf8"
                   strokeWidth={2}
                   fill="url(#growthGrad)"
                   dot={false}
@@ -331,13 +300,7 @@ function GrowthProjection({ balance, dailyRatePct }: { balance: number; dailyRat
           <div className="flex items-start gap-2 rounded-xl bg-white/5 border border-white/10 p-3">
             <Info className="w-3.5 h-3.5 text-amber-400 shrink-0 mt-0.5" />
             <p className="text-[11px] text-muted-foreground leading-relaxed">
-              {mode === "daily"
-                ? `Daily compounding: har din ka profit next day ke liye capital ban jata hai — isliye exponential growth hoti hai.`
-                : mode === "weekly"
-                ? `Weekly compounding: har hafte ka profit (${weeklyRatePct.toFixed(2)}%/week) agale hafte ke liye capital ban jata hai — daily se thoda kam, par simple se kaafi zyada.`
-                : mode === "monthly"
-                ? `Monthly compounding: har mahine ka profit (${monthlyRatePct.toFixed(2)}%/month) agale mahine ke liye capital ban jata hai — weekly se kam growth, par simple se kaafi behtar.`
-                : `Simple interest: sirf original amount par return milta hai, profit reinvest nahi hota.`}
+              Simple interest: sirf original amount par return milta hai — {annualRatePct.toFixed(0)}% saal ka fixed rate.
               {" "}Yeh projection current rate ({dailyRatePct.toFixed(2)}%/day) constant maankar hai.
             </p>
           </div>
