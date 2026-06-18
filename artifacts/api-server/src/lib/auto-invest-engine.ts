@@ -1,12 +1,12 @@
 /**
  * auto-invest-engine.ts  —  INR-mode
  *
- * Balance is stored in INR. Engine runs every 3 min (leader-gated).
- * For every active account with balance >= ₹5,000:
+ * Balance is stored in INR. Engine runs every N min (admin-configurable, leader-gated).
+ * For every active account with balance >= MIN_BALANCE_INR:
  *   1. Generates a realistic AI trade on USDT pairs
  *   2. Converts PnL (USDT → INR) using live rate
  *   3. Reinvest mode  → adds INR PnL to auto-invest balance
- *   4. INR wallet mode → credits INR wallet directly via ledger
+ *   4. INR wallet mode → profits credited to INR spot wallet; losses deducted from balance
  */
 
 import {
@@ -16,14 +16,14 @@ import {
   walletsTable,
   walletLedgerTable,
   coinsTable,
+  settingsTable,
 } from "@workspace/db";
 import { eq, and, gte, sql } from "drizzle-orm";
 import { isLeader } from "./leader";
 import { logger } from "./logger";
 import { getInrRate } from "./price-service";
 
-const TICK_MS        = 3 * 60 * 1000;   // 3 minutes
-const MIN_BALANCE_INR = 5_000;
+const MIN_BALANCE_INR = 100; // ₹100 minimum (matches deposit minimum)
 let timer: NodeJS.Timeout | null = null;
 
 const PAIRS = [
@@ -43,11 +43,18 @@ const STRATEGIES = [
   "RSI Divergence", "MACD Cross", "Bollinger Squeeze",
 ];
 
-const TICKS_PER_DAY = (24 * 60) / 3; // ≈480
-
 function sr(seed: number): number {
   const x = Math.sin(seed + 1) * 99991;
   return x - Math.floor(x);
+}
+
+async function readTickIntervalMs(): Promise<number> {
+  const [row] = await db.select({ value: settingsTable.value })
+    .from(settingsTable)
+    .where(eq(settingsTable.key, "auto_invest_tick_interval_min"))
+    .limit(1);
+  const minutes = Math.max(1, parseFloat(row?.value ?? "3"));
+  return minutes * 60 * 1000;
 }
 
 async function runTick(): Promise<void> {
@@ -61,15 +68,17 @@ async function runTick(): Promise<void> {
 
   if (accounts.length === 0) return;
 
-  const inrRate = getInrRate() || 84;
+  const inrRate       = getInrRate() || 84;
+  const tickIntervalMs = await readTickIntervalMs();
+  const ticksPerDay   = (24 * 60 * 60 * 1000) / tickIntervalMs;
   let processed = 0;
 
   for (const acct of accounts) {
     try {
-      const balanceInr = parseFloat(acct.balance);
-      const balanceUsdt = balanceInr / inrRate;          // convert for trade sizing
+      const balanceInr  = parseFloat(acct.balance);
+      const balanceUsdt = balanceInr / inrRate;
       const dailyRate   = parseFloat(acct.dailyRatePct) / 100;
-      const tickRate    = dailyRate / TICKS_PER_DAY;
+      const tickRate    = dailyRate / ticksPerDay;
 
       const seed     = acct.userId * 7919 + (Date.now() % 86_400_000);
       const isWin    = sr(seed) < 0.72;
@@ -88,8 +97,8 @@ async function runTick(): Promise<void> {
         ? tickRate * (1.3 + sr(seed + 6) * 0.4)
         : -(tickRate * (0.3 + sr(seed + 7) * 0.2));
 
-      const pnlUsdt  = balanceUsdt * pnlPct;        // PnL in USDT (for trade record)
-      const pnlInr   = pnlUsdt * inrRate;            // PnL in INR  (for balance / wallet)
+      const pnlUsdt  = balanceUsdt * pnlPct;
+      const pnlInr   = pnlUsdt * inrRate;
       const tradeAmt = balanceUsdt * (0.05 + sr(seed + 8) * 0.10);
 
       const now   = new Date();
@@ -112,22 +121,27 @@ async function runTick(): Promise<void> {
       });
 
       if (acct.reinvestMode === "reinvest") {
-        // Compound: credit INR PnL back to auto-invest balance
+        // Compound: credit INR PnL back to auto-invest balance (can go negative on loss)
+        const newBal = Math.max(0, balanceInr + pnlInr);
         await db.update(autoInvestAccountsTable).set({
-          balance:     sql`${autoInvestAccountsTable.balance} + ${pnlInr.toFixed(4)}`,
+          balance:     newBal.toFixed(4),
           totalEarned: pnlInr > 0
             ? sql`${autoInvestAccountsTable.totalEarned} + ${pnlInr.toFixed(4)}`
             : autoInvestAccountsTable.totalEarned,
+          // Pause account if balance drops below minimum
+          status: newBal < MIN_BALANCE_INR ? "paused" : acct.status,
           updatedAt: now,
         }).where(eq(autoInvestAccountsTable.id, acct.id));
 
       } else {
-        // INR wallet mode: balance absorbs losses only; profits go to INR wallet
+        // INR wallet mode: losses reduce auto-invest balance; profits go to INR spot wallet
+        const newBal = Math.max(0, balanceInr + pnlInr);
         await db.update(autoInvestAccountsTable).set({
-          balance:     sql`GREATEST(${MIN_BALANCE_INR}, ${autoInvestAccountsTable.balance} + ${pnlInr.toFixed(4)})`,
+          balance:     newBal.toFixed(4),
           totalEarned: pnlInr > 0
             ? sql`${autoInvestAccountsTable.totalEarned} + ${pnlInr.toFixed(4)}`
             : autoInvestAccountsTable.totalEarned,
+          status: newBal < MIN_BALANCE_INR ? "paused" : acct.status,
           updatedAt: now,
         }).where(eq(autoInvestAccountsTable.id, acct.id));
 
@@ -173,13 +187,20 @@ async function runTick(): Promise<void> {
   if (processed > 0) logger.info({ processed }, "auto-invest-engine: tick done");
 }
 
+async function scheduleNext(): Promise<void> {
+  const intervalMs = await readTickIntervalMs();
+  timer = setTimeout(async () => {
+    await runTick();
+    void scheduleNext();
+  }, intervalMs);
+}
+
 export function startAutoInvestEngine(): void {
   if (timer) return;
-  logger.info({ intervalMs: TICK_MS }, "auto-invest-engine: starting");
-  void runTick();
-  timer = setInterval(() => { void runTick(); }, TICK_MS);
+  logger.info("auto-invest-engine: starting");
+  void runTick().then(() => { void scheduleNext(); });
 }
 
 export function stopAutoInvestEngine(): void {
-  if (timer) { clearInterval(timer); timer = null; }
+  if (timer) { clearTimeout(timer); timer = null; }
 }

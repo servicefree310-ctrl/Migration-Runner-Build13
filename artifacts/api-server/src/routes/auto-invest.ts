@@ -24,7 +24,7 @@ import { getInrRate } from "../lib/price-service";
 
 const router: IRouter = Router();
 
-const MIN_DEPOSIT_INR = 5_000; // ₹5,000 minimum
+const MIN_DEPOSIT_INR = 100; // ₹100 minimum
 
 async function getInrCoin() {
   const [c] = await db.select().from(coinsTable).where(eq(coinsTable.symbol, "INR")).limit(1);
@@ -76,7 +76,7 @@ router.post("/auto-invest/deposit", requireAuth, async (req: any, res): Promise<
   const userId = req.user.id;
   const amount = parseFloat(req.body?.amount);
 
-  if (!amount || amount < MIN_DEPOSIT_INR) {
+  if (!amount || isNaN(amount) || amount < MIN_DEPOSIT_INR) {
     res.status(400).json({ error: `Minimum deposit is ₹${MIN_DEPOSIT_INR.toLocaleString("en-IN")}` }); return;
   }
 
@@ -162,7 +162,13 @@ router.post("/auto-invest/withdraw", requireAuth, async (req: any, res): Promise
     if (wallet) {
       await tx.update(walletsTable).set({ balance: balAfter, updatedAt: new Date() }).where(eq(walletsTable.id, wallet.id));
     } else {
-      await tx.insert(walletsTable).values({ userId, coinId: inrCoin.id, walletType: "spot", balance: balAfter, locked: "0" });
+      // onConflictDoUpdate handles concurrent withdraw race creating same wallet
+      await tx.insert(walletsTable)
+        .values({ userId, coinId: inrCoin.id, walletType: "spot", balance: balAfter, locked: "0" })
+        .onConflictDoUpdate({
+          target: [walletsTable.userId, walletsTable.coinId, walletsTable.walletType],
+          set: { balance: sql`wallets.balance + ${amount.toFixed(4)}`, updatedAt: new Date() },
+        });
     }
 
     await tx.insert(walletLedgerTable).values({

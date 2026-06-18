@@ -159,13 +159,17 @@ router.patch("/admin/auto-invest/accounts/:userId", requireAdmin, async (req: an
   // Manual credit/debit to auto-invest balance
   if (creditInr !== undefined || debitInr !== undefined) {
     const amt = parseFloat(creditInr ?? debitInr ?? "0");
-    if (amt > 0) {
-      const isCredit = creditInr !== undefined;
-      const newBal   = Math.max(0, parseFloat(acct.balance) + (isCredit ? amt : -amt));
-      upd.balance    = String(newBal.toFixed(4));
-      if (isCredit) upd.totalEarned = String((parseFloat(acct.totalEarned) + amt).toFixed(4));
+    const MAX_ADJUSTMENT = 10_000_000; // ₹1 crore safety cap per operation
+    if (amt > 0 && amt <= MAX_ADJUSTMENT) {
+      const isCredit    = creditInr !== undefined;
+      const currentBal  = parseFloat(acct.balance);
+      const rawNewBal   = currentBal + (isCredit ? amt : -amt);
+      const newBal      = Math.max(0, rawNewBal);  // never below 0
+      const actualDelta = newBal - currentBal;      // actual change (clipped for debit)
+      upd.balance    = newBal.toFixed(4);
+      if (isCredit) upd.totalEarned = (parseFloat(acct.totalEarned) + amt).toFixed(4);
 
-      // Ledger entry — use INR coin
+      // Ledger entry — reflects actual balance change
       const [inrCoin] = await db.select().from(coinsTable).where(eq(coinsTable.symbol, "INR")).limit(1);
       if (inrCoin) {
         await db.insert(walletLedgerTable).values({
@@ -173,13 +177,15 @@ router.patch("/admin/auto-invest/accounts/:userId", requireAdmin, async (req: an
           coinId:        inrCoin.id,
           walletType:    "spot",
           type:          isCredit ? "admin_credit" : "admin_debit",
-          amount:        String(isCredit ? amt : -amt),
+          amount:        actualDelta.toFixed(4),
           balanceBefore: acct.balance,
-          balanceAfter:  String((parseFloat(acct.balance) + (isCredit ? amt : -amt)).toFixed(4)),
+          balanceAfter:  newBal.toFixed(4),
           refId:         `admin_auto_invest_${userId}_${Date.now()}`,
           note:          note ?? `Admin ${isCredit ? "credit" : "debit"}: ₹${amt.toFixed(2)} to auto-invest`,
         });
       }
+    } else if (amt > MAX_ADJUSTMENT) {
+      res.status(400).json({ error: `Adjustment cannot exceed ₹${MAX_ADJUSTMENT.toLocaleString("en-IN")} per operation` }); return;
     }
   }
 
