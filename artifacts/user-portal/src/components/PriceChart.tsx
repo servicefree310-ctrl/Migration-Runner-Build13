@@ -92,7 +92,7 @@ const DEFAULT_INDICATORS: IndicatorState = {
   ma7: true, ma25: true, ma99: false,
   ema9: false, ema21: true, ema50: false, ema200: false,
   volume: true, vwap: false,
-  bb: false, rsi: true, macd: true, stoch: false,
+  bb: false, rsi: true, macd: false, stoch: false,
 };
 
 // ── Pane indices ──────────────────────────────────────────────────
@@ -101,7 +101,7 @@ const MACD_PANE  = 2;
 const STOCH_PANE = 3;
 
 // ── Colours ───────────────────────────────────────────────────────
-const BB_COLORS = { upper: "#a78bfa", middle: "#a78bfa", lower: "#a78bfa" };
+const BB_COLORS = { upper: "#a78bfa", middle: "#c084fc", lower: "#a78bfa" };
 
 // ── Drawing tools ─────────────────────────────────────────────────
 type DrawTool = "cursor" | "hline" | "trendline" | "alert" | "eraser";
@@ -227,6 +227,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
   });
   const [seedLoaded, setSeedLoaded] = useState(false);
   const [hover, setHover] = useState<{ candle: Candle; pct: number } | null>(null);
+  const [lastCandle, setLastCandle] = useState<Candle | null>(null);
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [refreshKey, setRefreshKey]     = useState(0);
   const [isRefreshing, setIsRefreshing] = useState(false);
@@ -714,6 +715,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
         const unique = candles.filter((c) => { if (seen.has(c.time)) return false; seen.add(c.time); return true; });
         if (cancelled) return;
         candlesRef.current = unique;
+        if (unique.length > 0) setLastCandle(unique[unique.length - 1]);
 
         // Main series
         if (mainSeriesRef.current) {
@@ -862,6 +864,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
             volume: last.volume + trade.qty,
           };
           candlesRef.current[candlesRef.current.length - 1] = updated;
+          setLastCandle(updated);
         } else if (!last || bucketTime > last.time) {
           // New interval started — open a fresh candle
           updated = {
@@ -875,6 +878,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
           candlesRef.current.push(updated);
           if (candlesRef.current.length > 1000) candlesRef.current = candlesRef.current.slice(-800);
           lastTimeRef.current = bucketTime;
+          setLastCandle(updated);
           isNew = true;
         } else {
           return; // trade is older than our last candle — ignore
@@ -1034,7 +1038,7 @@ export function PriceChart({ symbol }: { symbol: string }) {
   }
 
   // ── Derived display values ────────────────────────────────────
-  const display     = hover?.candle || candlesRef.current[candlesRef.current.length - 1];
+  const display     = hover?.candle || lastCandle || candlesRef.current[candlesRef.current.length - 1];
   const displayPct  = hover?.pct ?? (display && display.open > 0 ? ((display.close - display.open) / display.open) * 100 : 0);
   const activeIndicatorCount =
     (indicators.ma7 ? 1 : 0) + (indicators.ma25 ? 1 : 0) + (indicators.ma99 ? 1 : 0) +
@@ -1300,10 +1304,10 @@ export function PriceChart({ symbol }: { symbol: string }) {
               <div className="hidden sm:flex flex-wrap items-center gap-x-3 gap-y-0.5">
                 <span className="font-semibold text-foreground/90 tracking-tight">{base}<span className="text-muted-foreground/60">/</span>{quote}</span>
                 {kind === "heikinashi" && <span className="text-[9px] bg-amber-500/15 text-amber-400 border border-amber-500/25 rounded px-1 py-0.5 font-bold">HA</span>}
-                <span className="text-muted-foreground/70">O <span className="text-foreground">{fmtPrice(display.open, quote)}</span></span>
-                <span className="text-muted-foreground/70">H <span className="text-success">{fmtPrice(display.high, quote)}</span></span>
-                <span className="text-muted-foreground/70">L <span className="text-destructive">{fmtPrice(display.low, quote)}</span></span>
-                <span className="text-muted-foreground/70">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote)}</span></span>
+                <span className="text-muted-foreground/70">O <span className="text-foreground">{fmtPrice(display.open, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground/70">H <span className="text-success">{fmtPrice(display.high, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground/70">L <span className="text-destructive">{fmtPrice(display.low, quote === "INR" ? "INR" : "")}</span></span>
+                <span className="text-muted-foreground/70">C <span className={displayPct >= 0 ? "text-success" : "text-destructive"}>{fmtPrice(display.close, quote === "INR" ? "INR" : "")}</span></span>
                 <span className={`font-bold tabular-nums ${displayPct >= 0 ? "text-success" : "text-destructive"}`}>{displayPct >= 0 ? "+" : ""}{displayPct.toFixed(2)}%</span>
                 {display.volume > 0 && (
                   <span className="text-muted-foreground/70">V <span className="text-foreground/80">{fmtCompact(display.volume)}</span></span>
