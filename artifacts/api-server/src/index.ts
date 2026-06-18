@@ -64,8 +64,95 @@ const PRICE_WS_PATHS = [
   "/api/exchange/market",    // Flutter trading_websocket_service
   "/api/futures/ws",         // Flutter futures page (price stream only for now)
   "/api/ws/exchange",        // additional alias seen in some Bicrypto builds
+  "/ws",                     // public: subscribe via messages  wss://domain/ws
+  "/stream",                 // public: combined streams        wss://domain/stream?streams=...
 ];
 const wss = new WebSocketServer({ noServer: true });
+
+// ─── Binance-compatible stream URL helpers ────────────────────────────────────
+
+/**
+ * Parse stream names from Binance-style WebSocket URL.
+ *   /ws/btcusdt@ticker              → ["btcusdt@ticker"]
+ *   /ws/btcusdt@depth20             → ["btcusdt@depth20"]
+ *   /ws/btcusdt@kline_1m            → ["btcusdt@kline_1m"]
+ *   /stream?streams=s1/s2           → ["s1", "s2"]
+ *   /ws  (no suffix)                → []  (subscribe via messages)
+ */
+function parseStreamsFromUrl(rawUrl: string): string[] {
+  const [path, query] = (rawUrl ?? "").split("?");
+  const streams: string[] = [];
+  // /ws/<streamName> or /ws/<s1>+<s2>
+  if (path.startsWith("/ws/") && path.length > 4) {
+    const part = decodeURIComponent(path.slice(4));
+    streams.push(...part.split("+").filter(Boolean));
+  }
+  // /stream?streams=s1/s2/s3
+  if (path === "/stream" && query) {
+    const sp = new URLSearchParams(query).get("streams") ?? "";
+    streams.push(...sp.split("/").filter(Boolean));
+  }
+  return streams;
+}
+
+/** Convert Binance-style lowercase symbol to exchange format.
+ *  "btcusdt" → "BTC/USDT"   "ethinr" → "ETH/INR"
+ */
+function binanceSymToExchange(raw: string): string {
+  const s = raw.toUpperCase();
+  for (const q of ["USDT", "INR", "BTC", "ETH", "BNB"]) {
+    if (s.endsWith(q) && s.length > q.length) return `${s.slice(0, -q.length)}/${q}`;
+  }
+  return s;
+}
+
+/** Convert exchange pair symbol to Binance-style stream key.
+ *  "BTC/USDT", "ticker" → "btcusdt@ticker"
+ */
+function toBinanceStream(sym: string, type: string): string {
+  return sym.replace("/", "").toLowerCase() + "@" + type;
+}
+
+type SubsState = {
+  tickerSymbols: Set<string>;
+  orderbookSymbols: Map<string, number>;
+  tradesSymbols: Set<string>;
+  futuresTradesSymbols: Set<string>;
+  ohlcvSymbols: Map<string, Set<string>>;
+  futuresOBSymbols: Set<string>;
+};
+
+/** Apply subscriptions from parsed Binance-style stream names. */
+function autoSubscribeStreams(streams: string[], subs: SubsState): void {
+  for (const s of streams) {
+    const at = s.indexOf("@");
+    if (at < 1) continue;
+    const rawSym = s.slice(0, at);
+    const streamType = s.slice(at + 1);
+    const symbol = binanceSymToExchange(rawSym);
+
+    if (
+      streamType === "ticker" ||
+      streamType === "miniTicker" ||
+      streamType === "24hrTicker" ||
+      streamType === "bookTicker"
+    ) {
+      subs.tickerSymbols.add(symbol);
+    } else if (streamType.startsWith("depth")) {
+      const lvl = parseInt(streamType.slice(5)) || 20;
+      subs.orderbookSymbols.set(symbol, Math.min(lvl, 100));
+    } else if (streamType === "trade" || streamType === "aggTrade") {
+      if (isFuturesPair(symbol)) subs.futuresTradesSymbols.add(symbol);
+      else subs.tradesSymbols.add(symbol);
+    } else if (streamType.startsWith("kline_")) {
+      const interval = streamType.slice(6); // "1m","5m","1h",...
+      if (isAllowedInterval(interval)) {
+        if (!subs.ohlcvSymbols.has(symbol)) subs.ohlcvSymbols.set(symbol, new Set());
+        subs.ohlcvSymbols.get(symbol)!.add(interval);
+      }
+    }
+  }
+}
 
 // Convert internal Tick[] → Bicrypto-style ticker map keyed by "BASE/QUOTE".
 // Emits both BASE/USDT and BASE/INR entries so the Flutter MarketService
@@ -136,22 +223,12 @@ function tickerFrameFor(symbol: string, ticks: any[]) {
   };
 }
 
-wss.on("connection", (ws) => {
+wss.on("connection", (ws, req: any) => {
   // Per-connection subscription state. Trading widgets in Flutter send
   //   {action:"SUBSCRIBE", payload:{type:"orderbook"|"trades"|"ticker", symbol, limit}}
   // We track subscribed symbols per type and push fresh data on each price
   // tick (orderbook/trades are pulled from Redis via the matching engine).
-  const subs: {
-    tickerSymbols: Set<string>;
-    orderbookSymbols: Map<string, number>; // symbol -> limit
-    tradesSymbols: Set<string>;
-    // Futures trades — same WS subscription type but served from futuresTradesTable
-    futuresTradesSymbols: Set<string>;
-    // ohlcv: symbol -> set of intervals ("1m","5m","1h"...). One client
-    // can watch multiple timeframes but typically just one at a time.
-    ohlcvSymbols: Map<string, Set<string>>;
-    futuresOBSymbols: Set<string>;
-  } = {
+  const subs: SubsState = {
     tickerSymbols: new Set(),
     orderbookSymbols: new Map(),
     tradesSymbols: new Set(),
@@ -159,6 +236,15 @@ wss.on("connection", (ws) => {
     ohlcvSymbols: new Map(),
     futuresOBSymbols: new Set(),
   };
+
+  // ── Binance-style URL auto-subscribe ──────────────────────────────────────
+  // When a client connects to /ws/btcusdt@ticker or /stream?streams=s1/s2
+  // we parse the stream names from the URL and pre-populate subs so the
+  // client receives data immediately without sending any SUBSCRIBE message.
+  const urlStreams = parseStreamsFromUrl(req?.url ?? "");
+  if (urlStreams.length > 0) {
+    autoSubscribeStreams(urlStreams, subs);
+  }
   // Throttle OHLCV pushes — buildChart hits the DB. 2s gives a smooth
   // "breathing" chart without hammering Postgres on every 1s price tick.
   // The shared ohlcv-cache further dedupes work across all connections.
@@ -199,19 +285,19 @@ wss.on("connection", (ws) => {
       for (const [sym, lim] of subs.orderbookSymbols) {
         try {
           const depth = await me.getDepth(sym, lim);
-          safeSend({
-            stream: `orderbook:${sym}`,
-            data: { ...depth, symbol: sym, timestamp: Date.now() },
-          });
+          const payload = { ...depth, symbol: sym, timestamp: Date.now() };
+          safeSend({ stream: `orderbook:${sym}`, data: payload });
+          safeSend({ stream: toBinanceStream(sym, `depth${lim}`), data: payload });
+          safeSend({ stream: toBinanceStream(sym, "depth"), data: payload });
         } catch {}
       }
       // Spot trades — served from in-memory Redis matching engine.
       for (const sym of subs.tradesSymbols) {
         try {
           const trades = await me.getRecentTrades(sym, 50);
-          // Symbol-scoped stream key so multiple subscriptions don't bleed into
-          // one another. Clients should match on `trades:<symbol>`.
           safeSend({ stream: `trades:${sym}`, data: trades, symbol: sym });
+          safeSend({ stream: toBinanceStream(sym, "trade"), data: trades, symbol: sym });
+          safeSend({ stream: toBinanceStream(sym, "aggTrade"), data: trades, symbol: sym });
         } catch {}
       }
       // Futures trades — served from futuresTradesTable (not the spot engine).
@@ -278,6 +364,7 @@ wss.on("connection", (ws) => {
             getOhlcv(sym, interval, 200)
               .then((candles) => {
                 safeSend({ stream: `ohlcv:${sym}:${interval}`, data: candles });
+                safeSend({ stream: toBinanceStream(sym, `kline_${interval}`), data: candles });
               })
               .catch((err) => {
                 logger.warn({ sym, interval, err: String(err) }, "ohlcv push failed");
@@ -307,10 +394,15 @@ wss.on("connection", (ws) => {
   const unsub = subscribe((ticks) => {
     safeSend({ type: "tick", inrRate: getInrRate(), ticks });
     safeSend({ stream: "tickers", data: toTickersFrame(ticks) });
-    // Per-symbol ticker frames for the trading WS clients.
+    // Per-symbol ticker frames — sent with both legacy key ("ticker") and
+    // Binance-compatible key ("btcusdt@ticker") so all client types work.
     for (const sym of subs.tickerSymbols) {
       const frame = tickerFrameFor(sym, ticks);
-      if (frame) safeSend({ stream: "ticker", data: frame });
+      if (frame) {
+        safeSend({ stream: "ticker", data: frame });
+        safeSend({ stream: toBinanceStream(sym, "ticker"), data: frame });
+        safeSend({ stream: toBinanceStream(sym, "miniTicker"), data: frame });
+      }
     }
     // Fire-and-forget orderbook/trades push (do not await — keep tick loop tight).
     void pushBookAndTrades();
@@ -431,12 +523,18 @@ async function bootstrap() {
 
   server.on("upgrade", (req, socket, head) => {
     const url = req.url || "";
-    // strip query string
     const path = url.split("?")[0];
-    if (PRICE_WS_PATHS.includes(path)) {
+    // Accept:
+    //   1. Exact path matches (existing Flutter/Bicrypto paths)
+    //   2. /ws/<streamName>  — Binance-style single stream
+    //   3. /stream           — Binance-style combined streams (?streams=...)
+    const isWsPath =
+      PRICE_WS_PATHS.includes(path) ||
+      path.startsWith("/ws/") ||
+      path.startsWith("/api/ws/");
+    if (isWsPath) {
       wss.handleUpgrade(req, socket, head, (ws) => wss.emit("connection", ws, req));
     } else {
-      // No handler for this path — close the socket cleanly.
       socket.destroy();
     }
   });

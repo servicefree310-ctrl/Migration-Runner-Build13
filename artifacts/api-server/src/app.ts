@@ -224,6 +224,8 @@ const globalLimiter = rateLimit({
     return (
       p === "/health" ||
       p === "/healthz" ||
+      p === "/ws" ||
+      p === "/stream" ||
       p.startsWith("/ws/") ||
       p === "/exchange/ticker" ||
       p === "/exchange/ws" ||
