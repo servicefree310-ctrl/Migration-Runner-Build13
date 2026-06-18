@@ -2534,43 +2534,43 @@ router.get("/admin/tds-report", supportPlus, async (req, res): Promise<void> => 
   const from = q.from ? new Date(q.from) : new Date(Date.now() - 30 * 86400000);
   const to = q.to ? new Date(q.to) : new Date();
 
-  // Summary stats
+  // Summary stats — real user orders only (is_bot = 0)
   const [summary] = await db.execute(sql`
     SELECT
-      COALESCE(SUM(tds::numeric), 0)::text AS total_tds,
+      COALESCE(SUM(tds), 0)::text AS total_tds,
       COUNT(*) AS total_trades,
       COUNT(DISTINCT user_id) AS unique_sellers
     FROM orders
-    WHERE side = 'sell' AND tds::numeric > 0
+    WHERE side = 'sell' AND tds > 0 AND is_bot = 0
       AND created_at >= ${from} AND created_at <= ${to}
   `).then((r: any) => r.rows ?? r);
 
-  // Per-user breakdown
+  // Per-user breakdown — real user orders only
   const perUser = await db.execute(sql`
     SELECT
       o.user_id,
       u.name, u.email, u.phone,
-      SUM(o.tds::numeric)::text AS tds_collected,
-      SUM(o.total::numeric)::text AS gross_sell_value,
+      SUM(o.tds)::text AS tds_collected,
+      SUM(o.avg_price * o.filled_qty)::text AS gross_sell_value,
       COUNT(*) AS trade_count,
       MAX(o.created_at) AS last_trade_at
     FROM orders o
     LEFT JOIN users u ON u.id = o.user_id
-    WHERE o.side = 'sell' AND o.tds::numeric > 0
+    WHERE o.side = 'sell' AND o.tds > 0 AND o.is_bot = 0
       AND o.created_at >= ${from} AND o.created_at <= ${to}
     GROUP BY o.user_id, u.name, u.email, u.phone
-    ORDER BY tds_collected::numeric DESC
+    ORDER BY SUM(o.tds) DESC
     LIMIT 200
   `).then((r: any) => r.rows ?? r);
 
-  // Daily trend
+  // Daily trend — real user orders only
   const daily = await db.execute(sql`
     SELECT
       DATE(created_at) AS day,
-      SUM(tds::numeric)::text AS tds,
+      SUM(tds)::text AS tds,
       COUNT(*) AS trades
     FROM orders
-    WHERE side = 'sell' AND tds::numeric > 0
+    WHERE side = 'sell' AND tds > 0 AND is_bot = 0
       AND created_at >= ${from} AND created_at <= ${to}
     GROUP BY DATE(created_at)
     ORDER BY day

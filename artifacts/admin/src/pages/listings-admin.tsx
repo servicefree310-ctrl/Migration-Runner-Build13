@@ -61,31 +61,31 @@ export default function ListingsAdminPage() {
   const [candPageSize, setCandPageSize] = useState<PageSizeOption>(20);
   const candQ = useQuery<{ candidates: Candidate[]; stats: Array<{ s: string; n: number }> }>({
     queryKey: ["admin-listings-candidates", statusFilter, searchQ],
-    queryFn: () => get(`/api/admin/listings/candidates?status=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(searchQ)}&limit=200`),
+    queryFn: () => get(`/admin/listings/candidates?status=${encodeURIComponent(statusFilter)}&search=${encodeURIComponent(searchQ)}&limit=200`),
   });
   const stats = (candQ.data?.stats ?? []).reduce((a, r) => ({ ...a, [r.s]: r.n }), {} as Record<string, number>);
   const allCandidates = candQ.data?.candidates ?? [];
   const pagedCandidates = useMemo(() => allCandidates.slice((candPage - 1) * candPageSize, candPage * candPageSize), [allCandidates, candPage, candPageSize]);
 
   const approve = useMutation({
-    mutationFn: (vars: { id: number; target: "spot" | "web3" }) => post(`/api/admin/listings/candidates/${vars.id}/approve`, { target: vars.target, createPair: true }),
+    mutationFn: (vars: { id: number; target: "spot" | "web3" }) => post(`/admin/listings/candidates/${vars.id}/approve`, { target: vars.target, createPair: true }),
     onSuccess: () => { toast({ title: "Listed!", description: "Token approved and added." }); qc.invalidateQueries({ queryKey: ["admin-listings-candidates"] }); },
     onError: (e: any) => toast({ title: "Approve failed", description: e?.message, variant: "destructive" }),
   });
   const reject = useMutation({
-    mutationFn: (id: number) => post(`/api/admin/listings/candidates/${id}/reject`, {}),
+    mutationFn: (id: number) => post(`/admin/listings/candidates/${id}/reject`, {}),
     onSuccess: () => { toast({ title: "Rejected" }); qc.invalidateQueries({ queryKey: ["admin-listings-candidates"] }); },
     onError: (e: any) => toast({ title: "Failed", description: e?.message, variant: "destructive" }),
   });
 
   const runDiscovery = useMutation({
-    mutationFn: (kind?: string) => post(`/api/admin/listings/discover/run`, kind ? { sourceKind: kind } : {}),
+    mutationFn: (kind?: string) => post(`/admin/listings/discover/run`, kind ? { sourceKind: kind } : {}),
     onSuccess: (r: any) => { toast({ title: "Discovery run complete", description: `Scanned ${r.scanned} • Auto-listed ${r.listed} • Pending ${r.pending}` }); qc.invalidateQueries({ queryKey: ["admin-listings-candidates"] }); qc.invalidateQueries({ queryKey: ["admin-listings-sources"] }); },
     onError: (e: any) => toast({ title: "Discovery failed", description: e?.message, variant: "destructive" }),
   });
 
   // ---- Rules ----
-  const rulesQ = useQuery<{ rules: Rule[] }>({ queryKey: ["admin-listings-rules"], queryFn: () => get(`/api/admin/listings/rules`) });
+  const rulesQ = useQuery<{ rules: Rule[] }>({ queryKey: ["admin-listings-rules"], queryFn: () => get(`/admin/listings/rules`) });
   const [ruleDialog, setRuleDialog] = useState(false);
   const [ruleForm, setRuleForm] = useState({
     name: "", mode: "manual" as Rule["mode"], scope: "both" as Rule["scope"],
@@ -94,7 +94,7 @@ export default function ListingsAdminPage() {
     autoCreatePair: true, quoteSymbol: "USDT", isActive: true, priority: 10,
   });
   const createRule = useMutation({
-    mutationFn: () => post(`/api/admin/listings/rules`, {
+    mutationFn: () => post(`/admin/listings/rules`, {
       ...ruleForm,
       chainsAllowed: ruleForm.chainsAllowed.split(",").map((s) => s.trim()).filter(Boolean),
       sourceFilter: ruleForm.sourceFilter.split(",").map((s) => s.trim()).filter(Boolean),
@@ -103,18 +103,18 @@ export default function ListingsAdminPage() {
     onError: (e: any) => toast({ title: "Failed", description: e?.message, variant: "destructive" }),
   });
   const patchRule = useMutation({
-    mutationFn: (vars: { id: number; patch: Partial<Rule> }) => patch(`/api/admin/listings/rules/${vars.id}`, vars.patch),
+    mutationFn: (vars: { id: number; patch: Partial<Rule> }) => patch(`/admin/listings/rules/${vars.id}`, vars.patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-listings-rules"] }),
   });
   const delRule = useMutation({
-    mutationFn: (id: number) => del(`/api/admin/listings/rules/${id}`),
+    mutationFn: (id: number) => del(`/admin/listings/rules/${id}`),
     onSuccess: () => { toast({ title: "Deleted" }); qc.invalidateQueries({ queryKey: ["admin-listings-rules"] }); },
   });
 
   // ---- Sources ----
-  const srcQ = useQuery<{ sources: Source[] }>({ queryKey: ["admin-listings-sources"], queryFn: () => get(`/api/admin/listings/sources`) });
+  const srcQ = useQuery<{ sources: Source[] }>({ queryKey: ["admin-listings-sources"], queryFn: () => get(`/admin/listings/sources`) });
   const patchSrc = useMutation({
-    mutationFn: (vars: { id: number; patch: Partial<Source> }) => patch(`/api/admin/listings/sources/${vars.id}`, vars.patch),
+    mutationFn: (vars: { id: number; patch: Partial<Source> }) => patch(`/admin/listings/sources/${vars.id}`, vars.patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-listings-sources"] }),
   });
 

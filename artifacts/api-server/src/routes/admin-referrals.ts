@@ -1,6 +1,6 @@
 import { Router, type IRouter } from "express";
 import { db, referralsTable, usersTable, settingsTable } from "@workspace/db";
-import { eq, desc, count, sum } from "drizzle-orm";
+import { eq, desc, count, sql } from "drizzle-orm";
 import { requireRole } from "../middlewares/auth";
 import { z } from "zod/v4";
 import { logAdminAction } from "../lib/audit";
@@ -140,13 +140,13 @@ router.get("/admin/referrals", requireAdmin, async (_req, res): Promise<void> =>
 // ── GET /admin/referrals/stats ────────────────────────────────────────────
 router.get("/admin/referrals/stats", requireAdmin, async (_req, res): Promise<void> => {
   const [total]   = await db.select({ count: count() }).from(referralsTable);
-  const [bonuses] = await db.select({ total: sum(referralsTable.bonusAmount) }).from(referralsTable);
+  const [bonuses] = await db.select({ total: sql<string>`COALESCE(SUM(${referralsTable.bonusAmount}::numeric), 0)::text` }).from(referralsTable);
   const byLevel   = await Promise.all([1,2,3,4,5].map(async level => {
     const [r] = await db.select({ count: count() }).from(referralsTable).where(eq(referralsTable.level, level));
     return { level, count: r.count };
   }));
   const bySource  = await db
-    .select({ sourceType: referralsTable.sourceType, total: sum(referralsTable.bonusAmount), n: count() })
+    .select({ sourceType: referralsTable.sourceType, total: sql<string>`COALESCE(SUM(${referralsTable.bonusAmount}::numeric), 0)::text`, n: count() })
     .from(referralsTable)
     .groupBy(referralsTable.sourceType);
 

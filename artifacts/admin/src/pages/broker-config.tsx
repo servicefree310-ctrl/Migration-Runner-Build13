@@ -26,7 +26,7 @@ export default function BrokerConfigPage() {
 
   const { data, isLoading, refetch } = useQuery<{ config: BrokerConfig | null }>({
     queryKey: ["admin-broker-config"],
-    queryFn: () => get("/api/admin/broker-config"),
+    queryFn: () => get("/admin/broker-config"),
   });
 
   const config = data?.config ?? null;
@@ -44,7 +44,7 @@ export default function BrokerConfigPage() {
   const [showLoginPanel, setShowLoginPanel] = useState(false);
 
   const saveMutation = useMutation({
-    mutationFn: (body: object) => post("/api/admin/broker-config", body),
+    mutationFn: (body: object) => post("/admin/broker-config", body),
     onSuccess: () => {
       toast({ title: "Broker config saved" });
       qc.invalidateQueries({ queryKey: ["admin-broker-config"] });
@@ -53,7 +53,7 @@ export default function BrokerConfigPage() {
   });
 
   const loginMutation = useMutation({
-    mutationFn: (body: object) => post("/api/admin/broker-config/login", body),
+    mutationFn: (body: object) => post("/admin/broker-config/login", body),
     onSuccess: (d: { message: string; expiresAt: string }) => {
       toast({ title: "Logged in to Angel One", description: `Token valid until ${new Date(d.expiresAt).toLocaleString()}` });
       setShowLoginPanel(false);

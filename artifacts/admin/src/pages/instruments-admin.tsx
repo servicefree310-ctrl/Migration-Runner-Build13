@@ -73,7 +73,7 @@ export default function InstrumentsAdminPage() {
   });
 
   const addMutation = useMutation({
-    mutationFn: (body: object) => post("/api/admin/instruments", body),
+    mutationFn: (body: object) => post("/admin/instruments", body),
     onSuccess: () => { toast({ title: "Instrument added" }); qc.invalidateQueries({ queryKey: ["admin-instruments"] }); setAddDialog(false); },
     onError: (e: Error) => toast({ title: "Add failed", description: e.message, variant: "destructive" }),
   });

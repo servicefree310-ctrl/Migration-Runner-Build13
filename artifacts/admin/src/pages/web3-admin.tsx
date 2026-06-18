@@ -30,7 +30,7 @@ export default function Web3AdminPage() {
   const [tab, setTab] = useState<"networks" | "tokens">("networks");
 
   const netQ = useQuery<{ networks: Network[] }>({
-    queryKey: ["admin-web3-networks"], queryFn: () => get(`/api/admin/web3/networks`),
+    queryKey: ["admin-web3-networks"], queryFn: () => get(`/admin/web3/networks`),
   });
   const networks = netQ.data?.networks ?? [];
 
@@ -39,7 +39,7 @@ export default function Web3AdminPage() {
 
   const tokQ = useQuery<{ tokens: Token[] }>({
     queryKey: ["admin-web3-tokens", filterNet],
-    queryFn: () => get(`/api/admin/web3/tokens?networkId=${filterNet}`),
+    queryFn: () => get(`/admin/web3/tokens?networkId=${filterNet}`),
     enabled: !!filterNet,
   });
 
@@ -51,16 +51,16 @@ export default function Web3AdminPage() {
     bridgeFeeBps: 15, swapFeeBps: 30, estGasUsd: 0.5,
   });
   const createNet = useMutation({
-    mutationFn: () => post(`/api/admin/web3/networks`, netForm),
+    mutationFn: () => post(`/admin/web3/networks`, netForm),
     onSuccess: () => { toast({ title: "Network added" }); setNetDialog(false); qc.invalidateQueries({ queryKey: ["admin-web3-networks"] }); },
     onError: (e: any) => toast({ title: "Failed", description: e?.message, variant: "destructive" }),
   });
   const patchNet = useMutation({
-    mutationFn: (vars: { id: number; patch: Partial<Network> }) => patch(`/api/admin/web3/networks/${vars.id}`, vars.patch),
+    mutationFn: (vars: { id: number; patch: Partial<Network> }) => patch(`/admin/web3/networks/${vars.id}`, vars.patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-web3-networks"] }),
   });
   const delNet = useMutation({
-    mutationFn: (id: number) => del(`/api/admin/web3/networks/${id}`),
+    mutationFn: (id: number) => del(`/admin/web3/networks/${id}`),
     onSuccess: () => { toast({ title: "Deleted" }); qc.invalidateQueries({ queryKey: ["admin-web3-networks"] }); },
     onError: (e: any) => toast({ title: "Failed", description: e?.message, variant: "destructive" }),
   });
@@ -74,16 +74,16 @@ export default function Web3AdminPage() {
   useEffect(() => { setTokForm((p) => ({ ...p, networkId: filterNet })); }, [filterNet]);
 
   const createTok = useMutation({
-    mutationFn: () => post(`/api/admin/web3/tokens`, tokForm),
+    mutationFn: () => post(`/admin/web3/tokens`, tokForm),
     onSuccess: () => { toast({ title: "Token listed" }); setTokDialog(false); qc.invalidateQueries({ queryKey: ["admin-web3-tokens"] }); },
     onError: (e: any) => toast({ title: "Failed", description: e?.message, variant: "destructive" }),
   });
   const patchTok = useMutation({
-    mutationFn: (vars: { id: number; patch: Partial<Token> }) => patch(`/api/admin/web3/tokens/${vars.id}`, vars.patch),
+    mutationFn: (vars: { id: number; patch: Partial<Token> }) => patch(`/admin/web3/tokens/${vars.id}`, vars.patch),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-web3-tokens"] }),
   });
   const delTok = useMutation({
-    mutationFn: (id: number) => del(`/api/admin/web3/tokens/${id}`),
+    mutationFn: (id: number) => del(`/admin/web3/tokens/${id}`),
     onSuccess: () => qc.invalidateQueries({ queryKey: ["admin-web3-tokens"] }),
   });
 
