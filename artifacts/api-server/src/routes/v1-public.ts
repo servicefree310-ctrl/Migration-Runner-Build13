@@ -22,9 +22,17 @@ import {
   settingsTable,
   usersTable,
   referralsTable,
+  legalPagesTable,
+  futuresPositionsTable,
 } from "@workspace/db";
 import { eq, and, desc, asc, count, sql } from "drizzle-orm";
 import { getCache, getInrRate } from "../lib/price-service";
+
+// Normalise symbol: strip "/" and "-" so both "BTC/USDT" and "BTCUSDT" work.
+// DB stores pairs without separator e.g. "BTCUSDT", "ADAINR".
+function normSym(s: string): string {
+  return s.toUpperCase().replace(/[\/\-]/g, "");
+}
 
 const router: IRouter = Router();
 
@@ -79,7 +87,7 @@ async function getOrderBook(symbol: string, depth: number) {
   const [pair] = await db
     .select()
     .from(pairsTable)
-    .where(eq(pairsTable.symbol, symbol))
+    .where(eq(pairsTable.symbol, normSym(symbol)))
     .limit(1);
   if (!pair) return null;
   const [bidRows, askRows] = await Promise.all([
@@ -110,7 +118,7 @@ async function getRecentTradeRows(symbol: string, limit: number) {
   const [pair] = await db
     .select({ id: pairsTable.id })
     .from(pairsTable)
-    .where(eq(pairsTable.symbol, symbol))
+    .where(eq(pairsTable.symbol, normSym(symbol)))
     .limit(1);
   if (!pair) return null;
   const rows = await db
@@ -314,9 +322,9 @@ router.get("/v1/markets/featured", async (_req, res): Promise<void> => {
 
 // NOTE: parameterised route must come AFTER all /markets/<literal> routes
 router.get("/v1/markets/:symbol", async (req, res): Promise<void> => {
-  const sym = String(req.params.symbol).toUpperCase();
+  const sym = normSym(req.params.symbol);
   const markets = await getEnrichedPairs();
-  const market = markets.find((p: any) => p.symbol === sym || p.symbol === sym.replace("-", "/"));
+  const market = markets.find((p: any) => p.symbol === sym);
   if (!market) { res.status(404).json({ error: "Market not found" }); return; }
   res.json({ market, ts: Date.now() });
 });
@@ -367,7 +375,7 @@ router.get("/v1/ticker/price", (req, res): void => {
 });
 
 router.get("/v1/ticker/bookTicker", async (req, res): Promise<void> => {
-  const symbol = req.query.symbol ? String(req.query.symbol).toUpperCase() : null;
+  const symbol = req.query.symbol ? normSym(String(req.query.symbol)) : null;
   if (!symbol) { res.status(400).json({ error: "symbol required" }); return; }
   const [pair] = await db.select().from(pairsTable).where(eq(pairsTable.symbol, symbol)).limit(1);
   if (!pair) { res.status(404).json({ error: "Pair not found" }); return; }
@@ -750,7 +758,7 @@ router.get("/v1/spot/top-losers", async (_req, res): Promise<void> => {
 });
 
 router.get("/v1/spot/liquidity", async (req, res): Promise<void> => {
-  const symbol = req.query.symbol ? String(req.query.symbol).toUpperCase() : null;
+  const symbol = req.query.symbol ? normSym(String(req.query.symbol)) : null;
   if (!symbol) { res.status(400).json({ error: "symbol required" }); return; }
   const ob = await getOrderBook(symbol, 20);
   if (!ob) { res.status(404).json({ error: "Pair not found" }); return; }
@@ -799,11 +807,14 @@ router.get("/v1/futures/mark-price", (req, res): void => {
 });
 
 router.get("/v1/futures/open-interest", async (req, res): Promise<void> => {
-  const symbol = req.query.symbol ? String(req.query.symbol).toUpperCase() : null;
+  const symbol = req.query.symbol ? normSym(String(req.query.symbol)) : null;
   if (!symbol) { res.status(400).json({ error: "symbol required" }); return; }
+  // futures_positions has pair_id, not symbol — join via pairs table
+  const [pair] = await db.select({ id: pairsTable.id }).from(pairsTable).where(eq(pairsTable.symbol, symbol)).limit(1);
+  if (!pair) { res.status(404).json({ error: "Pair not found" }); return; }
   const oi = await db.execute(sql`
-    SELECT SUM(ABS(size)::float8) AS open_interest FROM futures_positions
-    WHERE status = 'open' AND symbol = ${symbol}
+    SELECT COALESCE(SUM(ABS(qty::float8)), 0) AS open_interest
+    FROM futures_positions WHERE status = 'open' AND pair_id = ${pair.id}
   `);
   res.json({ symbol, openInterest: Number((oi as any).rows?.[0]?.open_interest ?? 0), ts: Date.now() });
 });
@@ -1115,8 +1126,9 @@ router.get("/v1/support/articles", (_req, res): void => {
 });
 
 router.get("/v1/pages", async (_req, res): Promise<void> => {
-  const pages = await db.execute(sql`SELECT id, slug, title, created_at FROM legal_pages ORDER BY slug`);
-  res.json({ pages: (pages as any).rows ?? [], ts: Date.now() });
+  // legalPagesTable PK is slug; no id or created_at columns
+  const pages = await db.select({ slug: legalPagesTable.slug, title: legalPagesTable.title, updatedAt: legalPagesTable.updatedAt }).from(legalPagesTable).orderBy(legalPagesTable.slug);
+  res.json({ pages, count: pages.length, ts: Date.now() });
 });
 
 router.get("/v1/company", async (_req, res): Promise<void> => {
