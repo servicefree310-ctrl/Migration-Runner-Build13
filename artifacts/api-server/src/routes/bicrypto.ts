@@ -2175,38 +2175,85 @@ export async function buildChart(symbol: string, interval: string, limit: number
   if (pairRow) {
     try {
       const sinceTs = new Date(firstBucket);
+      // Number of seconds per interval bucket — used as the GROUP BY divisor.
+      const bucketSec = stepMs / 1000;
+      const bucketMs  = stepMs; // milliseconds, used in the multiply
 
-      // Spot fills — always query (spot pairs only have these)
-      const rows = await db
-        .select({
-          createdAt: tradesTable.createdAt,
-          price: tradesTable.price,
-          qty: tradesTable.qty,
-        })
-        .from(tradesTable)
-        .where(and(eq(tradesTable.pairId, pairRow.id), gt(tradesTable.createdAt, sinceTs))!)
-        .orderBy(tradesTable.createdAt)
-        .limit(5000);
-      for (const row of rows) {
-        const ts = (row.createdAt as Date).getTime();
-        addSample(ts, Number(row.price), Number(row.qty));
+      // Spot fills — SQL GROUP BY aggregation so there is no per-row fetch
+      // limit. Each bucket row already contains open/high/low/close/volume.
+      // Filter is_taker=1 so each physical match counts exactly once.
+      const spotResult = await db.execute<{
+        bucket_ms: string | number;
+        open: string; high: string; low: string; close: string; volume: string;
+      }>(sql`
+        SELECT
+          (floor(extract(epoch from created_at) / ${bucketSec})::bigint
+            * ${bucketMs}::bigint) AS bucket_ms,
+          (array_agg(price::numeric ORDER BY created_at ASC,  id ASC))[1]  AS open,
+          max(price::numeric)                                               AS high,
+          min(price::numeric)                                               AS low,
+          (array_agg(price::numeric ORDER BY created_at DESC, id DESC))[1] AS close,
+          coalesce(sum(qty::numeric), 0)                                    AS volume
+        FROM trades
+        WHERE pair_id    = ${pairRow.id}
+          AND created_at >= ${sinceTs}
+          AND is_taker   = 1
+        GROUP BY 1
+        ORDER BY 1
+      `);
+      for (const row of spotResult.rows) {
+        const bMs = Number(row.bucket_ms);
+        if (bMs >= firstBucket && bMs <= lastBucket) {
+          buckets.set(bMs, {
+            o: Number(row.open),
+            h: Number(row.high),
+            l: Number(row.low),
+            c: Number(row.close),
+            v: Number(row.volume),
+          });
+        }
       }
 
-      // Futures fills — query when this pair has futures trading enabled
+      // Futures fills — same aggregation, merged into the same bucket map.
+      // For pairs with both spot and futures activity the candle reflects all fills.
       if (pairRow.futuresEnabled) {
-        const ftRows = await db
-          .select({
-            createdAt: futuresTradesTable.createdAt,
-            price:     futuresTradesTable.price,
-            qty:       futuresTradesTable.qty,
-          })
-          .from(futuresTradesTable)
-          .where(and(eq(futuresTradesTable.pairId, pairRow.id), gt(futuresTradesTable.createdAt, sinceTs))!)
-          .orderBy(futuresTradesTable.createdAt)
-          .limit(5000);
-        for (const row of ftRows) {
-          const ts = (row.createdAt as Date).getTime();
-          addSample(ts, Number(row.price), Number(row.qty));
+        const ftResult = await db.execute<{
+          bucket_ms: string | number;
+          open: string; high: string; low: string; close: string; volume: string;
+        }>(sql`
+          SELECT
+            (floor(extract(epoch from created_at) / ${bucketSec})::bigint
+              * ${bucketMs}::bigint) AS bucket_ms,
+            (array_agg(price::numeric ORDER BY created_at ASC,  id ASC))[1]  AS open,
+            max(price::numeric)                                               AS high,
+            min(price::numeric)                                               AS low,
+            (array_agg(price::numeric ORDER BY created_at DESC, id DESC))[1] AS close,
+            coalesce(sum(qty::numeric), 0)                                    AS volume
+          FROM futures_trades
+          WHERE pair_id    = ${pairRow.id}
+            AND created_at >= ${sinceTs}
+          GROUP BY 1
+          ORDER BY 1
+        `);
+        for (const row of ftResult.rows) {
+          const bMs = Number(row.bucket_ms);
+          if (bMs >= firstBucket && bMs <= lastBucket) {
+            const existing = buckets.get(bMs);
+            if (existing) {
+              existing.h = Math.max(existing.h, Number(row.high));
+              existing.l = Math.min(existing.l, Number(row.low));
+              existing.c = Number(row.close);
+              existing.v += Number(row.volume);
+            } else {
+              buckets.set(bMs, {
+                o: Number(row.open),
+                h: Number(row.high),
+                l: Number(row.low),
+                c: Number(row.close),
+                v: Number(row.volume),
+              });
+            }
+          }
         }
       }
     } catch {}

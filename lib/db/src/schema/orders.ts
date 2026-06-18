@@ -70,6 +70,8 @@ export const tradesTable = pgTable("trades", {
   orderIdx:        index("trades_order_id_idx").on(t.orderId),
   counterOrderIdx: index("trades_counter_order_id_idx").on(t.counterOrderId),
   createdAtIdx:    index("trades_created_at_idx").on(t.createdAt),
+  // Composite index for OHLCV chart queries (pair_id range + created_at range)
+  pairCreatedIdx:  index("trades_pair_created_idx").on(t.pairId, t.createdAt),
 }));
 
 export type Trade = typeof tradesTable.$inferSelect;
