@@ -784,17 +784,17 @@ export function PriceChart({ symbol }: { symbol: string }) {
           candlesRef.current.push(c);
           if (candlesRef.current.length > 1000) candlesRef.current = candlesRef.current.slice(-800);
         }
-        // Update main series + price line (color = current candle direction, not trade side)
+        // Update main series only — do NOT touch price line here.
+        // Price line is driven exclusively by live trades (below effect) to avoid
+        // stale OHLCV cache overriding a fresher trade price.
         if (kind === "heikinashi") {
           const ha = computeHA(candlesRef.current);
           const haLast = ha[ha.length - 1];
           if (haLast) {
             mainSeriesRef.current!.update({ time: haLast.time as Time, open: haLast.open, high: haLast.high, low: haLast.low, close: haLast.close } as any);
-            ensurePriceLine(mainSeriesRef.current!, haLast.close, haLast.close >= haLast.open);
           }
         } else {
           applyOneCandleToMain(c, kind, mainSeriesRef.current!);
-          ensurePriceLine(mainSeriesRef.current!, c.close, c.close >= c.open);
         }
         // Volume
         if (volumeSeriesRef.current) {
