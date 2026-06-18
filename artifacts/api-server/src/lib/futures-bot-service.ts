@@ -308,27 +308,42 @@ async function runFuturesBotForPair(bot: any, userId: number): Promise<void> {
   // ── 3. Replenish book levels ────────────────────────────────────────────────
   const cancelledIds = new Set([...stale.map(o => o.id), ...wrongSide.map(o => o.id)]);
   const remaining    = live.filter(o => !cancelledIds.has(o.id));
-  const buyCount     = remaining.filter(o => o.side === "buy").length;
-  const sellCount    = remaining.filter(o => o.side === "sell").length;
 
   // Bot config (spreadBps and priceStepBps are stored in sub-bps units: 1/1_000_000)
-  const targetLevels = Number(bot.levels ?? 5);
-  const baseSize     = Number(bot.orderSize ?? 0.01);
-  const halfSpread   = (Number(bot.spreadBps ?? 20) / 2_000_000);
-  const stepFrac     = (Number(bot.priceStepBps ?? 10) / 1_000_000);
+  const targetLevels   = Number(bot.levels ?? 5);
+  const baseSize       = Number(bot.orderSize ?? 0.01);
+  const halfSpread     = (Number(bot.spreadBps ?? 20) / 2_000_000);
+  const stepFrac       = (Number(bot.priceStepBps ?? 10) / 1_000_000);
+
+  // Number of stacked orders to maintain at each price level.
+  // Multiple orders per level create realistic depth (like a real exchange book).
+  const ORDERS_PER_LEVEL = 3;
+
+  // Helper: count existing bot orders at a given target price (within 0.05% tolerance).
+  const countAtLevel = (side: "buy" | "sell", targetPx: number): number =>
+    remaining.filter(o =>
+      o.side === side && Math.abs(Number(o.price ?? 0) / targetPx - 1) < 0.0005,
+    ).length;
 
   const toPlace: Array<{ side: "buy" | "sell"; price: string; qty: string }> = [];
 
-  for (let i = buyCount; i < targetLevels; i++) {
+  for (let i = 0; i < targetLevels; i++) {
     const px  = mid * (1 - halfSpread - stepFrac * i);
     if (px <= 0) continue;
-    const qty = Math.max(0.0001, baseSize * Math.exp(-i * 0.25) * (0.88 + Math.random() * 0.24));
-    toPlace.push({ side: "buy", price: roundPrice(px), qty: qty.toFixed(8) });
+    const existing = countAtLevel("buy", px);
+    for (let j = existing; j < ORDERS_PER_LEVEL; j++) {
+      // Vary quantity between stacked orders for a realistic depth profile.
+      const qty = Math.max(0.0001, baseSize * Math.exp(-i * 0.2) * (0.6 + Math.random() * 0.8));
+      toPlace.push({ side: "buy", price: roundPrice(px), qty: qty.toFixed(8) });
+    }
   }
-  for (let i = sellCount; i < targetLevels; i++) {
+  for (let i = 0; i < targetLevels; i++) {
     const px  = mid * (1 + halfSpread + stepFrac * i);
-    const qty = Math.max(0.0001, baseSize * Math.exp(-i * 0.25) * (0.88 + Math.random() * 0.24));
-    toPlace.push({ side: "sell", price: roundPrice(px), qty: qty.toFixed(8) });
+    const existing = countAtLevel("sell", px);
+    for (let j = existing; j < ORDERS_PER_LEVEL; j++) {
+      const qty = Math.max(0.0001, baseSize * Math.exp(-i * 0.2) * (0.6 + Math.random() * 0.8));
+      toPlace.push({ side: "sell", price: roundPrice(px), qty: qty.toFixed(8) });
+    }
   }
 
   let placed = 0;
