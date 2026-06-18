@@ -862,7 +862,8 @@ export async function cancelSpotOrderById(userId: number, id: number): Promise<a
           updatedAt: new Date(),
         }).where(eq(walletsTable.id, w.id));
       }
-      const [updated] = await tx.update(ordersTable).set({ status: "cancelled", updatedAt: new Date() }).where(eq(ordersTable.id, id)).returning();
+      const newStatus = Number(o.filledQty ?? 0) > 0 ? "partial_cancelled" : "cancelled";
+      const [updated] = await tx.update(ordersTable).set({ status: newStatus, updatedAt: new Date() }).where(eq(ordersTable.id, id)).returning();
       return { order: updated, pair };
   });
   const { order, pair } = cancelled as any;
@@ -925,8 +926,9 @@ export async function adminCancelSpotOrderById(id: number): Promise<any> {
         updatedAt: new Date(),
       }).where(eq(walletsTable.id, w.id));
     }
+    const adminNewStatus = Number(o.filledQty ?? 0) > 0 ? "partial_cancelled" : "cancelled";
     const [updated] = await tx.update(ordersTable)
-      .set({ status: "cancelled", updatedAt: new Date() })
+      .set({ status: adminNewStatus, updatedAt: new Date() })
       .where(eq(ordersTable.id, id)).returning();
     return { order: updated, pair };
   });

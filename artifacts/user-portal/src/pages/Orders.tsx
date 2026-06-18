@@ -61,6 +61,7 @@ function statusIcon(status: string) {
   const s = status.toUpperCase();
   if (s === "FILLED" || s === "COMPLETED" || s === "DONE") return <CheckCircle2 className="w-3 h-3 text-emerald-400" />;
   if (s === "CANCELLED" || s === "CANCELED" || s === "REJECTED") return <XCircle className="w-3 h-3 text-rose-400" />;
+  if (s === "PARTIAL_CANCELLED") return <XCircle className="w-3 h-3 text-orange-400" />;
   if (s === "OPEN" || s === "PARTIAL") return <Clock className="w-3 h-3 text-amber-400" />;
   if (s === "PENDING_TRIGGER") return <Clock className="w-3 h-3 text-blue-400" />;
   return <AlertCircle className="w-3 h-3 text-muted-foreground" />;
@@ -228,6 +229,7 @@ export default function Orders() {
               <SelectItem value="cancelled">Cancelled</SelectItem>
               <SelectItem value="partial">Partial</SelectItem>
               <SelectItem value="pending_trigger">Pending Trigger</SelectItem>
+              <SelectItem value="partial_cancelled">Partial Cancelled</SelectItem>
             </SelectContent>
           </Select>
           <Select value={sortBy} onValueChange={v => setSortBy(v as SortBy)}>

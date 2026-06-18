@@ -2278,7 +2278,11 @@ r.get("/exchange/order", bicryptoAuth, async (req: any, res): Promise<void> => {
       eq(ordersTable.status, "pending_trigger"),
     )!);
   } else if (statusRaw === "CLOSED") {
-    conds.push(or(eq(ordersTable.status, "filled"), eq(ordersTable.status, "cancelled"))!);
+    conds.push(or(
+      eq(ordersTable.status, "filled"),
+      eq(ordersTable.status, "cancelled"),
+      eq(ordersTable.status, "partial_cancelled"),
+    )!);
   } else if (statusRaw !== "ALL") {
     conds.push(eq(ordersTable.status, statusRaw.toLowerCase()));
   }
