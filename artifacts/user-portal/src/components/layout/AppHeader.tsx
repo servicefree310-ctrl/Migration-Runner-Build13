@@ -238,6 +238,7 @@ type MoreItem = {
   desc: string;
   icon: LucideIcon;
   badge?: string;
+  badgeTone?: NavBadgeTone;
 };
 type MoreSection = { id: string; label: string; icon: LucideIcon; items: MoreItem[] };
 type MoreSectionDef = MoreSection & { gate?: FeatureGate; itemGates?: Record<string, FeatureGate> };
@@ -252,9 +253,10 @@ const MORE_MENU: MoreSectionDef[] = [
       { href: "/dashboard",  label: "Dashboard",       desc: "Your personalised trading overview and portfolio stats", icon: LayoutDashboard, badge: "PRO" },
       { href: "/wallet",     label: "Wallet",          desc: "View balances, deposit and withdraw funds",              icon: WalletIcon },
       { href: "/ledger",     label: "Fund Ledger",     desc: "Complete history of every fund movement and AI earnings", icon: BookOpen },
-      { href: "/ai-trading", label: "AI Trade",        desc: "AI-powered trade suggestions and automated bots",        icon: Brain,          badge: "AI" },
-      { href: "/bots",       label: "Trading Bots",    desc: "Automate your trading strategy with AI-powered bots",   icon: BotIcon,        badge: "NEW" },
-      { href: "/copy-trading", label: "Copy Trading",  desc: "Mirror top traders and grow your portfolio effortlessly", icon: Star },
+      { href: "/ai-trading",   label: "AI Trade",        desc: "AI-powered trade suggestions and automated bots",              icon: Brain,   badge: "AI" },
+      { href: "/auto-invest",  label: "Auto Invest",     desc: "Set-and-forget: AI trades every 1–10 min, 0.5–1% daily return", icon: BotIcon, badge: "NEW", badgeTone: "new" },
+      { href: "/bots",         label: "Trading Bots",    desc: "Automate your trading strategy with AI-powered bots",           icon: BotIcon },
+      { href: "/copy-trading", label: "Copy Trading",    desc: "Mirror top traders and grow your portfolio effortlessly",        icon: Star },
     ],
   },
   {

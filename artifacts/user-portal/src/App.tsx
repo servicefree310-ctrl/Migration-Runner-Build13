@@ -52,6 +52,7 @@ import Convert from "@/pages/Convert";
 import Notifications from "@/pages/Notifications";
 import Bots from "@/pages/Bots";
 import AITrading from "@/pages/AITrading";
+import AutoInvest from "@/pages/AutoInvest";
 import AIInvoice from "@/pages/AIInvoice";
 import SpotStatement from "@/pages/SpotStatement";
 import AIStatement from "@/pages/AIStatement";
@@ -216,6 +217,11 @@ function App() {
                 {/* ── Trading Bots ───────────────────────────────── */}
                 <Route path="/bots">
                   {() => <RequireAuth><FeatureGate feature="trading_bots"><Bots /></FeatureGate></RequireAuth>}
+                </Route>
+
+                {/* ── Auto Invest ────────────────────────────────── */}
+                <Route path="/auto-invest">
+                  {() => <RequireAuth><AutoInvest /></RequireAuth>}
                 </Route>
 
                 {/* ── AI Trading ─────────────────────────────────── */}

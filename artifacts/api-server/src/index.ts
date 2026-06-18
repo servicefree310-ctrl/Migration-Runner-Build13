@@ -21,6 +21,7 @@ import { startEarnEngine } from "./lib/earn-engine";
 import { startStopOrderEngine } from "./lib/stop-order-engine";
 import { startP2PEngine } from "./lib/p2p-engine";
 import { startAICreditEngine } from "./lib/ai-credit-engine";
+import { startAutoInvestEngine } from "./lib/auto-invest-engine";
 import { restoreBooksOnBoot } from "./routes/futures";
 import { onFuturesOrderbook, getLastFuturesDepth, startFuturesBridge, isFuturesPair, getPairIdBySymbol } from "./lib/futures-ws-bridge";
 import { initRedis, shutdownRedis } from "./lib/redis";
@@ -467,6 +468,7 @@ async function bootstrap() {
     startPriceAlertWorker();
     startBotEngine();
     startEarnEngine();
+    startAutoInvestEngine();
     startStopOrderEngine();
     startP2PEngine();
     startAICreditEngine();
