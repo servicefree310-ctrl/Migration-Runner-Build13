@@ -1,6 +1,7 @@
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider, QueryErrorResetBoundary } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/toaster";
+import { Toaster as SonnerToaster } from "sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AuthProvider, RequireAuth } from "@/lib/auth";
 import { AppShell } from "@/components/layout/AppShell";
@@ -297,6 +298,7 @@ function App() {
             </AppShell>
             <SupportChatWidget />
             <Toaster />
+            <SonnerToaster richColors position="top-right" expand closeButton duration={7000} />
           </WouterRouter>
               </TooltipProvider>
             </AuthProvider>

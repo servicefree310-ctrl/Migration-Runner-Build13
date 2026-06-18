@@ -793,7 +793,7 @@ export default function Futures() {
           isFetching={positionsQuery.isFetching && !positionsQuery.data}
           onRetry={() => positionsQuery.refetch()}
           mark={lastPx}
-          onClose={(p) => closeMutation.mutate(p)}
+          onClose={(p) => closeMutation.mutateAsync(p)}
           closingId={closeMutation.variables?.id as any}
           onCloseLimit={(p, price, qty) => {
             const sideStr = String(p.side || "long").toLowerCase();
@@ -1705,13 +1705,15 @@ function ClosePositionModal({
   p, sideStr, markPx, isClosing, onCloseMarket, onCloseLimit,
 }: {
   p: any; sideStr: string; markPx: number; isClosing: boolean;
-  onCloseMarket: (p: any) => void;
+  onCloseMarket: (p: any) => Promise<any>;
   onCloseLimit: (p: any, price: number, qty: number) => void;
 }) {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<"market" | "limit">("market");
   const [limitPrice, setLimitPrice] = useState("");
   const [pct, setPct] = useState(100);
+  const [submitting, setSubmitting] = useState(false);
+  const [closeResult, setCloseResult] = useState<any>(null);
 
   const isLong     = sideStr === "long";
   const size       = Number(p.amount ?? p.size ?? p.qty ?? 0);
@@ -1741,12 +1743,20 @@ function ClosePositionModal({
     setLimitPrice(markPx > 0 ? markPx.toFixed(pxDecimals) : "");
     setPct(100);
     setTab("market");
+    setCloseResult(null);
     setOpen(true);
   };
 
-  const handleMarket = () => {
-    onCloseMarket({ ...p, side: sideStr, qty: closeQty });
-    setOpen(false);
+  const handleMarket = async () => {
+    setSubmitting(true);
+    try {
+      const data = await onCloseMarket({ ...p, side: sideStr, qty: closeQty });
+      setCloseResult(data?._close ?? null);
+    } catch (_e) {
+      setOpen(false);
+    } finally {
+      setSubmitting(false);
+    }
   };
 
   const handleLimit = () => {
@@ -1911,9 +1921,9 @@ function ClosePositionModal({
                 <Button
                   className={`w-full h-10 font-bold text-sm ${btnClass}`}
                   onClick={handleMarket}
-                  disabled={isClosing}
+                  disabled={isClosing || submitting}
                 >
-                  {isClosing ? "Closing…" : `${closeSide} / Close at Market`}
+                  {submitting ? "Closing…" : isClosing ? "Closing…" : `${closeSide} / Close at Market`}
                 </Button>
               </TabsContent>
 
@@ -2025,11 +2035,57 @@ function ClosePositionModal({
             </Tabs>
           </div>
 
-          <div className="px-4 pb-4 mt-1">
-            <p className="text-[10px] text-muted-foreground/60 text-center">
-              Order will only reduce your existing {isLong ? "long" : "short"} position and will not open a new position.
-            </p>
-          </div>
+          {closeResult ? (
+            /* ── Close Receipt (inline, inside dialog) ── */
+            <div className="mx-4 mb-5 mt-1 rounded-xl border border-border/60 overflow-hidden">
+              <div className={`px-4 py-2.5 flex items-center gap-2 ${closeResult.net >= 0 ? "bg-emerald-500/10 border-b border-emerald-500/20" : "bg-red-500/10 border-b border-red-500/20"}`}>
+                <span className="text-base">{closeResult.net >= 0 ? "✅" : "🔴"}</span>
+                <span className="font-semibold text-sm text-foreground">Position Closed</span>
+                <span className={`ml-auto font-bold text-sm tabular-nums ${closeResult.net >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                  {closeResult.net >= 0 ? "+" : ""}{Number(closeResult.net).toFixed(4)} {closeResult.quote}
+                </span>
+              </div>
+              <div className="px-4 py-3 space-y-2 text-xs bg-muted/10">
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Closed Qty</span>
+                  <span className="font-mono text-foreground">{Number(closeResult.qty).toFixed(4)}</span>
+                </div>
+                <div className="flex justify-between">
+                  <span className="text-muted-foreground">Close Price</span>
+                  <span className="font-mono text-foreground">
+                    {Number(closeResult.price).toFixed(Number(closeResult.price) > 1000 ? 2 : Number(closeResult.price) > 1 ? 4 : 6)}
+                  </span>
+                </div>
+                <div className="border-t border-border/40 pt-2 space-y-2">
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Realized PnL</span>
+                    <span className={`font-mono font-bold ${closeResult.pnl >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                      {closeResult.pnl >= 0 ? "+" : ""}{Number(closeResult.pnl).toFixed(4)} {closeResult.quote}
+                    </span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Trading Fee</span>
+                    <span className="font-mono text-amber-400">−{Number(closeResult.fee).toFixed(4)} {closeResult.quote}</span>
+                  </div>
+                  <div className="flex justify-between border-t border-border/40 pt-2">
+                    <span className="font-semibold text-foreground">Net P&L</span>
+                    <span className={`font-mono font-bold text-sm ${closeResult.net >= 0 ? "text-emerald-400" : "text-red-400"}`}>
+                      {closeResult.net >= 0 ? "+" : ""}{Number(closeResult.net).toFixed(4)} {closeResult.quote}
+                    </span>
+                  </div>
+                </div>
+              </div>
+              <Button variant="outline" className="w-full rounded-none h-9 text-xs border-0 border-t border-border/60" onClick={() => setOpen(false)}>
+                Done
+              </Button>
+            </div>
+          ) : (
+            <div className="px-4 pb-4 mt-1">
+              <p className="text-[10px] text-muted-foreground/60 text-center">
+                Order will only reduce your existing {isLong ? "long" : "short"} position and will not open a new position.
+              </p>
+            </div>
+          )}
         </DialogContent>
       </Dialog>
     </>
@@ -2058,7 +2114,7 @@ function PositionsTable({
   isFetching: boolean;
   onRetry: () => void;
   mark: number;
-  onClose: (p: any) => void;
+  onClose: (p: any) => Promise<any>;
   closingId?: string | number;
   onCloseLimit?: (p: any, price: number, qty: number) => void;
   onEditSltp?: (p: any) => void;
