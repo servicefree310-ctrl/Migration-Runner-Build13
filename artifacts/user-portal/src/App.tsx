@@ -79,6 +79,7 @@ import INRPayments from "@/pages/INRPayments";
 import SupportTickets from "@/pages/SupportTickets";
 import ComingSoon from "@/pages/ComingSoon";
 import NotFound from "@/pages/not-found";
+import CreatorRewards from "@/pages/CreatorRewards";
 
 const queryClient = new QueryClient();
 
@@ -185,6 +186,7 @@ function App() {
                 <Route path="/legal/cookies" component={Cookies} />
                 <Route path="/legal/risk" component={Risk} />
                 <Route path="/fees" component={Fees} />
+                <Route path="/creator-rewards" component={CreatorRewards} />
                 <Route path="/docs/api" component={ApiDocs} />
                 <Route path="/careers" component={Careers} />
                 <Route path="/blog" component={Blog} />
