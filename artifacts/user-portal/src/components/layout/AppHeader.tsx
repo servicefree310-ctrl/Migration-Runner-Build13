@@ -1107,7 +1107,8 @@ export function AppHeader() {
                   <SidebarNavItem href="/options"    label="Options"       icon={Sigma}          color="bg-violet-500/15 text-violet-400"   active={location.startsWith("/options")}    onClick={() => setMobileOpen(false)} badge="NEW"  badgeTone="new" />
                   {features.showP2P      && <SidebarNavItem href="/p2p"      label="P2P Trading"  icon={Users}          color="bg-sky-500/15 text-sky-400"         active={location.startsWith("/p2p")}        onClick={() => setMobileOpen(false)} badge="LIVE" badgeTone="new" />}
                   {features.showConvert  && <SidebarNavItem href="/convert"  label="Convert"      icon={ArrowLeftRight} color="bg-teal-500/15 text-teal-400"       active={location.startsWith("/convert")}    onClick={() => setMobileOpen(false)} />}
-                  <SidebarNavItem href="/ai-trading" label="AI Trade"      icon={Brain}          color="bg-fuchsia-500/15 text-fuchsia-400" active={location.startsWith("/ai-trading")} onClick={() => setMobileOpen(false)} badge="AI"   badgeTone="new" />
+                  <SidebarNavItem href="/ai-trading"  label="AI Trade"      icon={Brain}   color="bg-fuchsia-500/15 text-fuchsia-400" active={location.startsWith("/ai-trading")}  onClick={() => setMobileOpen(false)} badge="AI"  badgeTone="new" />
+                  <SidebarNavItem href="/auto-invest" label="Auto Invest"    icon={BotIcon} color="bg-amber-500/15 text-amber-400"     active={location.startsWith("/auto-invest")} onClick={() => setMobileOpen(false)} badge="NEW" badgeTone="new" />
                 </SidebarSection>
 
                 {/* Earn & Rewards */}
