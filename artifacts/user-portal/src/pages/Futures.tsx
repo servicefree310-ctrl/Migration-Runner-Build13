@@ -285,7 +285,7 @@ export default function Futures() {
   const futuresTradesSeedUrl = base && quote
     ? `/api/futures/trades/recent?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&limit=30`
     : undefined;
-  const trades = useRecentTrades(symbol, 30, futuresTradesSeedUrl);
+  const trades = useRecentTrades(symbol, 100, futuresTradesSeedUrl);
 
   // ─── Futures orderbook (Go matching engine) ──────────────────────────────
   // Fetch a REST snapshot first (gives us the numeric pairId needed for the
@@ -323,6 +323,7 @@ export default function Futures() {
   const [reduceOnly, setReduceOnly] = useState(false);
   const [bottomTab, setBottomTab] = useState<"positions" | "open" | "history" | "trades">("positions");
   const [pairScope, setPairScope] = useState<"this" | "all">("this");
+  const [recentTradeFeed, setRecentTradeFeed] = useState<"market" | "mine">("market");
 
   // SL/TP edit state
   const [sltpEditPos, setSltpEditPos] = useState<any>(null);
@@ -455,7 +456,7 @@ export default function Futures() {
     return [];
   }, [historyQuery.data]);
 
-  // Trade fills (actual executions, taker + maker)
+  // Trade fills (actual executions, taker + maker) — for the bottom panel "Trades" tab
   const tradesQuery = useQuery<any>({
     queryKey: ["futures", "trades", base, quote, bottomTab, pairScope],
     queryFn: () => pairScope === "this"
@@ -471,6 +472,25 @@ export default function Futures() {
     if (Array.isArray(d.data)) return d.data;
     return [];
   }, [tradesQuery.data]);
+
+  // User's own fills for the "Mine" recent-trades sidebar feed
+  const { data: myFillsRaw, isLoading: myFillsLoading } = useQuery<any>({
+    queryKey: ["futures", "my-fills-sidebar", base, quote],
+    queryFn: () => get(`/futures/trades?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&limit=100`),
+    enabled: !!user && recentTradeFeed === "mine",
+    refetchInterval: 10000,
+  });
+  const myFills = useMemo(() => {
+    const arr: any[] = Array.isArray(myFillsRaw) ? myFillsRaw
+      : Array.isArray(myFillsRaw?.data) ? myFillsRaw.data : [];
+    return arr.map((r: any) => ({
+      price: Number(r.price ?? r.executedPrice ?? 0),
+      qty: Number(r.qty ?? r.amount ?? 0),
+      side: String(r.side ?? "buy").toLowerCase() as "buy" | "sell",
+      isBuyerMaker: String(r.side ?? "").toLowerCase() === "sell",
+      ts: r.createdAt ? new Date(r.createdAt).getTime() : Date.now(),
+    })).filter((t) => t.price > 0);
+  }, [myFillsRaw]);
 
   // Live funding rate for the current pair
   const fundingQuery = useQuery<any>({
@@ -912,9 +932,29 @@ export default function Futures() {
           </div>
           {/* Recent trades */}
           <div className="w-1/2 lg:w-full lg:h-1/2 flex flex-col min-h-0">
-            <div className="px-3 py-2 flex items-center justify-between border-b border-border">
-              <span className="font-semibold text-[11px] uppercase tracking-wider text-muted-foreground">Recent Trades</span>
-              <span className="text-[10px] text-muted-foreground">{trades.length} prints</span>
+            <div className="px-3 py-2 flex items-center justify-between border-b border-border gap-2">
+              <div className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider">
+                <button
+                  type="button"
+                  onClick={() => setRecentTradeFeed("market")}
+                  className={`px-2 py-0.5 rounded transition-colors ${recentTradeFeed === "market" ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground"}`}
+                >
+                  Market
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setRecentTradeFeed("mine")}
+                  disabled={!user}
+                  className={`px-2 py-0.5 rounded transition-colors ${recentTradeFeed === "mine" ? "bg-primary/15 text-primary" : "text-muted-foreground hover:text-foreground disabled:opacity-50"}`}
+                >
+                  Mine
+                </button>
+              </div>
+              <span className="text-[10px] text-muted-foreground">
+                {recentTradeFeed === "market"
+                  ? `${trades.length} prints`
+                  : `${myFills.length} fills`}
+              </span>
             </div>
             <div className="flex-1 overflow-auto px-2 py-1 text-xs font-mono">
               <div className="grid grid-cols-3 text-[10px] text-muted-foreground py-1 px-1 sticky top-0 bg-card/40 backdrop-blur z-10">
@@ -922,14 +962,47 @@ export default function Futures() {
                 <span className="text-right">Size ({base})</span>
                 <span className="text-right">Time</span>
               </div>
-              {trades.map((t, i) => (
-                <div key={i} className="grid grid-cols-3 py-[2px] px-1">
-                  <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
-                  <span className="text-right tabular-nums">{fmtNum(t.qty, 4)}</span>
-                  <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
+              {(() => {
+                const MIN_ROWS = 18;
+                const displayList = (recentTradeFeed === "market" ? trades : myFills).slice(0, 100);
+                const isLoading = recentTradeFeed === "market"
+                  ? trades.length === 0
+                  : (myFillsLoading && myFills.length === 0);
+                const padCount = Math.max(0, MIN_ROWS - displayList.length);
+                const W1 = [55,72,60,80,50,68,75,58,65,82,53,70,63,78,56,73,61,79,52,67];
+                const W2 = [60,45,70,50,65,55,75,40,68,48,72,42,62,58,78,44,66,52,74,46];
+                const W3 = [45,55,35,65,40,60,30,70,38,58,42,62,32,68,36,64,34,72,48,54];
+                return (
+                  <>
+                    {displayList.map((t, i) => (
+                      <div key={i} className="grid grid-cols-3 py-[2px] px-1 hover:bg-muted/20 transition-colors rounded">
+                        <span className={`tabular-nums ${t.side === "buy" ? "text-success" : "text-destructive"}`}>{fmtNum(t.price, quote === "INR" ? 2 : 4)}</span>
+                        <span className="text-right tabular-nums">{fmtNum(t.qty, 4)}</span>
+                        <span className="text-right text-muted-foreground">{new Date(t.ts).toLocaleTimeString([], { hour12: false })}</span>
+                      </div>
+                    ))}
+                    {(isLoading || padCount > 0) && (
+                      <div className="animate-pulse space-y-[3px] pt-[2px]">
+                        {Array.from({ length: isLoading ? MIN_ROWS : padCount }).map((_, i) => (
+                          <div key={`sh-${i}`} className="grid grid-cols-3 py-[2px] px-1 gap-2">
+                            <div className={`h-3 rounded ${i % 4 === 0 ? "bg-destructive/20" : "bg-success/15"}`} style={{ width: `${W1[i % W1.length]}%` }} />
+                            <div className="h-3 rounded bg-muted/35 ml-auto" style={{ width: `${W2[i % W2.length]}%` }} />
+                            <div className="h-3 rounded bg-muted/25 ml-auto" style={{ width: `${W3[i % W3.length]}%` }} />
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                    {recentTradeFeed === "market" && trades.length === 0 && !isLoading && (
+                      <div className="py-6 text-center text-muted-foreground text-xs">No recent trades</div>
+                    )}
+                  </>
+                );
+              })()}
+              {recentTradeFeed === "mine" && myFills.length === 0 && !myFillsLoading && (
+                <div className="py-6 text-center text-muted-foreground text-xs">
+                  {user ? "No futures fills on this pair yet." : "Log in to see your trade history."}
                 </div>
-              ))}
-              {trades.length === 0 && <div className="py-6 text-center text-muted-foreground text-xs">No recent trades</div>}
+              )}
             </div>
           </div>
           </div>
@@ -952,7 +1025,7 @@ export default function Futures() {
           </div>
           <div className={`h-[36vh] sm:h-[44vh] lg:h-auto lg:flex-1 lg:min-h-0 lg:min-w-0 ${isSimple ? "lg:max-h-[65vh]" : ""}`}>
             {chartView === "price"
-              ? <PriceChart symbol={symbol} mode="futures" />
+              ? <PriceChart symbol={symbol} mode="futures" openOrders={openOrderRows} myTrades={myFills} />
               : <DepthChart bids={orderbook.bids} asks={orderbook.asks} />
             }
           </div>
