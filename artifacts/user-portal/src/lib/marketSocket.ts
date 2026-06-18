@@ -27,7 +27,7 @@ export type NormalizedOrderbook = {
 
 export type Candle = { time: number; open: number; high: number; low: number; close: number; volume: number };
 
-type Subscription = { type: "ticker" | "orderbook" | "trades" | "ohlcv"; symbol: string; limit?: number; interval?: string };
+type Subscription = { type: "ticker" | "orderbook" | "trades" | "ohlcv" | "futures.orderbook"; symbol: string; limit?: number; interval?: string };
 
 function subKey(s: Subscription): string {
   if (s.type === "ohlcv") return `ohlcv:${s.symbol}:${s.interval || "1m"}`;
@@ -35,6 +35,7 @@ function subKey(s: Subscription): string {
 }
 
 function streamKey(s: Subscription): string {
+  if (s.type === "futures.orderbook") return `futures.orderbook:${s.symbol}`;
   if (s.type === "orderbook") return `orderbook:${s.symbol}`;
   if (s.type === "ohlcv") return `ohlcv:${s.symbol}:${s.interval || "1m"}`;
   if (s.type === "trades") return `trades:${s.symbol}`;
@@ -181,6 +182,10 @@ class MarketSocket {
           for (const cb of set) cb(norm);
         }
       }
+      return;
+    }
+    if (typeof stream === "string" && stream.startsWith("futures.orderbook:") && payload.data) {
+      this.notify(stream, normalizeOrderbook(payload.data));
       return;
     }
     if (typeof stream === "string" && stream.startsWith("orderbook:") && payload.data) {

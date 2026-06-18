@@ -21,6 +21,7 @@ import { startStopOrderEngine } from "./lib/stop-order-engine";
 import { startP2PEngine } from "./lib/p2p-engine";
 import { startAICreditEngine } from "./lib/ai-credit-engine";
 import { restoreBooksOnBoot } from "./routes/futures";
+import { onFuturesOrderbook, startFuturesBridge } from "./lib/futures-ws-bridge";
 import { initRedis, shutdownRedis } from "./lib/redis";
 import { seedCacheConfigs } from "./routes/redis-admin";
 import { warmAllCaches, startWarmupRefresh } from "./lib/cache-warmup";
@@ -151,11 +152,13 @@ wss.on("connection", (ws) => {
     // ohlcv: symbol -> set of intervals ("1m","5m","1h"...). One client
     // can watch multiple timeframes but typically just one at a time.
     ohlcvSymbols: Map<string, Set<string>>;
+    futuresOBSymbols: Set<string>;
   } = {
     tickerSymbols: new Set(),
     orderbookSymbols: new Map(),
     tradesSymbols: new Set(),
     ohlcvSymbols: new Map(),
+    futuresOBSymbols: new Set(),
   };
   // Throttle OHLCV pushes — buildChart hits the DB. 2s gives a smooth
   // "breathing" chart without hammering Postgres on every 1s price tick.
@@ -172,6 +175,12 @@ wss.on("connection", (ws) => {
       if (ws.readyState === ws.OPEN) ws.send(JSON.stringify(payload));
     } catch {}
   };
+
+  // Relay futures orderbook updates from the Go engine bridge to this client.
+  const unsubFuturesBridge = onFuturesOrderbook((sym, data) => {
+    if (!subs.futuresOBSymbols.has(sym)) return;
+    safeSend({ stream: `futures.orderbook:${sym}`, data });
+  });
 
   // Push orderbook + trades for all subscribed symbols. Async so Redis I/O
   // doesn't block the price-tick loop.
@@ -315,11 +324,14 @@ wss.on("connection", (ws) => {
           if (set.size === 0) subs.ohlcvSymbols.delete(symbol);
         }
       }
+    } else if (type === "futures.orderbook") {
+      if (isSub) subs.futuresOBSymbols.add(symbol);
+      else subs.futuresOBSymbols.delete(symbol);
     }
   });
 
-  ws.on("close", () => unsub());
-  ws.on("error", () => unsub());
+  ws.on("close", () => { unsub(); unsubFuturesBridge(); });
+  ws.on("error", () => { unsub(); unsubFuturesBridge(); });
 });
 
 // Bootstrap order matters for multi-server safety:
@@ -353,6 +365,7 @@ async function bootstrap() {
   }
   await startLeaderElection();
   await startWsFanout();
+  await startFuturesBridge();
 
   const { default: app } = await import("./app");
   const server = http.createServer(app);

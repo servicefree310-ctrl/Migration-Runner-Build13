@@ -291,11 +291,10 @@ export default function Futures() {
     staleTime: Infinity,
     refetchOnWindowFocus: false,
   });
-  const fPairId: number | undefined = snapshotQuery.data?.pairId;
   const fSnapshot = snapshotQuery.data
     ? { bids: snapshotQuery.data.bids as [number, number][], asks: snapshotQuery.data.asks as [number, number][] }
     : undefined;
-  const orderbook = useFuturesOrderbook(fPairId, fSnapshot);
+  const orderbook = useFuturesOrderbook(symbol, fSnapshot);
   const { user } = useAuth();
   const qc = useQueryClient();
   const { favs, toggle: toggleFav } = useFavorites();
