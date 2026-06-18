@@ -125,8 +125,8 @@ func (s *Server) handleHealth(w http.ResponseWriter, _ *http.Request) {
 }
 
 const (
-        wsPingInterval = 30 * time.Second
-        wsPongTimeout  = 65 * time.Second // slightly more than 2× ping interval
+        wsPingInterval = 5 * time.Second
+        wsPongTimeout  = 15 * time.Second // 3× ping interval
 )
 
 // WebSocket: clients subscribe via {type:"subscribe",channel:"futures.orderbook:1"}
