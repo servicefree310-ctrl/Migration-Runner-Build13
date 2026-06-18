@@ -70,10 +70,11 @@ export default function PortfolioPro() {
   const { data: history } = useQuery({
     queryKey: ["/portfolio/analytics/history", days],
     queryFn: () => get<{ days: number; inrRate: number; points: HistoryPoint[] }>(`/portfolio/analytics/history?days=${days}`),
+    staleTime: 30_000,
+    refetchInterval: 60_000,
   });
 
-  const allocation = summary?.allocation ?? [];
-  const inrRate    = summary?.inrRate ?? 84;
+  const allocation  = summary?.allocation ?? [];
   const pnlPositive = (summary?.pnl24hInr ?? 0) >= 0;
 
   return (
@@ -234,7 +235,7 @@ function EquityChart({ points }: { points: HistoryPoint[] }) {
       layout: { background: { color: "transparent" }, textColor: "#9ca3af", fontSize: 11 },
       grid: { vertLines: { color: "rgba(148,163,184,0.06)" }, horzLines: { color: "rgba(148,163,184,0.06)" } },
       rightPriceScale: { borderColor: "rgba(148,163,184,0.15)" },
-      timeScale: { borderColor: "rgba(148,163,184,0.15)", timeVisible: false },
+      timeScale: { borderColor: "rgba(148,163,184,0.15)", timeVisible: true },
       autoSize: true,
     });
     chartRef.current = chart;
@@ -257,7 +258,16 @@ function EquityChart({ points }: { points: HistoryPoint[] }) {
     chartRef.current?.timeScale().fitContent();
   }, [points]);
 
-  return <div ref={ref} className="h-72 w-full" />;
+  return (
+    <div className="relative h-72 w-full">
+      <div ref={ref} className={`h-72 w-full ${points.length === 0 ? "opacity-0 pointer-events-none" : ""}`} />
+      {points.length === 0 && (
+        <div className="absolute inset-0 flex items-center justify-center">
+          <EmptyState icon={Activity} title="No equity history yet" description="Make your first trade to start building your equity curve." />
+        </div>
+      )}
+    </div>
+  );
 }
 
 /* ─── Donut Chart ─── */
@@ -355,7 +365,10 @@ function TaxReportPanel() {
     const url = URL.createObjectURL(blob);
     const a = document.createElement("a");
     a.href = url; a.download = `zebvix-tds-fy${fyYear}-${fyYear + 1}.csv`;
-    a.click(); URL.revokeObjectURL(url);
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
     toast.success("TDS report exported");
   };
 

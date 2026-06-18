@@ -224,9 +224,14 @@ router.get("/portfolio/history", requireAuth, async (req, res): Promise<void> =>
 router.get("/portfolio/analytics/tax-report", requireAuth, async (req, res): Promise<void> => {
   const userId  = req.user!.id;
   const inrRate = await fetchInrRate();
+  // Parse as UTC midnight to avoid timezone shifts pushing April 1 → March 31.
   const fyStart = typeof req.query.from === "string"
-    ? new Date(req.query.from)
-    : new Date(new Date().getFullYear() - (new Date().getMonth() < 3 ? 1 : 0), 3, 1); // April 1 of current FY
+    ? new Date(req.query.from + "T00:00:00Z")
+    : (() => {
+        const now = new Date();
+        const year = now.getUTCMonth() < 3 ? now.getUTCFullYear() - 1 : now.getUTCFullYear();
+        return new Date(`${year}-04-01T00:00:00Z`);
+      })();
   if (isNaN(fyStart.getTime())) { res.status(400).json({ error: "bad from date" }); return; }
 
   // JOIN with pairs to get quote currency — needed to correctly convert notional & TDS to USDT
@@ -270,8 +275,15 @@ router.get("/portfolio/analytics/tax-report", requireAuth, async (req, res): Pro
     const notionalUsd = isInrQuote ? rawNotional / inrRate : rawNotional;
     const feeUsd      = isInrQuote ? rawFee      / inrRate : rawFee;
 
-    // TDS = exactly 1% of sell notional (Sec 194S — deterministic)
-    const tdsUsd = t.side === "sell" ? notionalUsd * 0.01 : 0;
+    // TDS: prefer the amount stored at trade time (charged at historical INR rate).
+    // Fall back to recalculating as 1% of notional when the column is null
+    // (trades before TDS implementation or bot-only rows).
+    const storedTds = t.tds !== null && t.tds !== undefined ? Number(t.tds) : -1;
+    const tdsUsd = t.side === "sell"
+      ? (storedTds >= 0
+          ? (isInrQuote ? storedTds / inrRate : storedTds)
+          : notionalUsd * 0.01)
+      : 0;
     const tdsInr = tdsUsd * inrRate;
 
     totalFeesUsd += feeUsd;
