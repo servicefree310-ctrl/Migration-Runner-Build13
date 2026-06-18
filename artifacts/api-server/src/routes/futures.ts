@@ -24,6 +24,7 @@ import {
   futuresOrdersTable,
   futuresTradesTable,
   walletLedgerTable,
+  fundingRatesTable,
 } from "@workspace/db";
 import { verifyJwt } from "../lib/jwt";
 import { readSessionCookie, getUserBySession } from "../lib/auth";
@@ -1221,6 +1222,84 @@ export async function restoreBooksOnBoot(): Promise<void> {
     logger.warn({ err: String(e) }, "[futures] restoreBooksOnBoot failed");
   }
 }
+
+// ── GET /futures/funding-rates ────────────────────────────────────────────
+// Public endpoint — returns current/historical funding rates for a pair.
+r.get("/futures/funding-rates", async (req: any, res: Response): Promise<void> => {
+  const currency = String(req.query.currency || "");
+  const pairSym  = String(req.query.pair || "");
+  const limit    = Math.min(100, Math.max(1, Number(req.query.limit ?? 10)));
+
+  let pairCond: any = undefined;
+  if (currency && pairSym) {
+    const pair = await resolvePair(currency, pairSym);
+    if (pair) pairCond = eq(fundingRatesTable.pairId, pair.id);
+  }
+
+  const rows = await db.select().from(fundingRatesTable)
+    .where(pairCond)
+    .orderBy(desc(fundingRatesTable.fundingTime))
+    .limit(limit);
+
+  res.json({ data: rows });
+});
+
+// ── GET /futures/trades ───────────────────────────────────────────────────
+// Returns the authenticated user's futures trade fills (taker + maker).
+r.get("/futures/trades", bicryptoAuth, async (req: any, res: Response): Promise<void> => {
+  const u        = req.bcUser;
+  const currency = String(req.query.currency || "");
+  const pairSym  = String(req.query.pair || "");
+  const limit    = Math.min(200, Math.max(1, Number(req.query.limit ?? 50)));
+
+  let pairFilter: any = null;
+  if (currency && pairSym) {
+    const pair = await resolvePair(currency, pairSym);
+    if (pair) pairFilter = eq(futuresTradesTable.pairId, pair.id);
+  }
+
+  const userCond = or(
+    eq(futuresTradesTable.takerUserId, u.id),
+    eq(futuresTradesTable.makerUserId, u.id),
+  )!;
+
+  const rows = await db.select().from(futuresTradesTable)
+    .where(pairFilter ? and(userCond, pairFilter) : userCond)
+    .orderBy(desc(futuresTradesTable.createdAt))
+    .limit(limit);
+
+  if (rows.length === 0) { res.json({ data: [] }); return; }
+
+  // Batch-resolve symbols.
+  const pairIds = [...new Set(rows.map((r) => r.pairId))];
+  const pairRows = await db.select().from(pairsTable).where(inArray(pairsTable.id, pairIds));
+  const coinIds  = [...new Set(pairRows.flatMap((p: any) => [p.baseCoinId, p.quoteCoinId]))];
+  const coinRows = coinIds.length
+    ? await db.select({ id: coinsTable.id, symbol: coinsTable.symbol })
+        .from(coinsTable).where(inArray(coinsTable.id, coinIds))
+    : [];
+  const coinMap = new Map(coinRows.map((c) => [c.id, c.symbol]));
+  const symMap  = new Map(pairRows.map((p: any) => [
+    p.id, `${coinMap.get(p.baseCoinId) ?? "?"}/${coinMap.get(p.quoteCoinId) ?? "?"}`,
+  ]));
+
+  const out = rows.map((t) => {
+    const isTaker = t.takerUserId === u.id;
+    return {
+      id:        t.id,
+      uid:       t.uid,
+      symbol:    symMap.get(t.pairId) ?? `pair:${t.pairId}`,
+      side:      isTaker ? t.takerSide : (t.takerSide === "buy" ? "sell" : "buy"),
+      role:      isTaker ? "taker" : "maker",
+      price:     Number(t.price),
+      qty:       Number(t.qty),
+      fee:       isTaker ? Number(t.takerFee) : Number(t.makerFee),
+      createdAt: t.createdAt,
+    };
+  });
+
+  res.json({ data: out });
+});
 
 // ── GET /futures/positions/:id/invoice ────────────────────────────────────
 r.get("/futures/positions/:id/invoice", bicryptoAuth, async (req: any, res: Response): Promise<void> => {

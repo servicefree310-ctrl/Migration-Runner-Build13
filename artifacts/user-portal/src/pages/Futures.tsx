@@ -36,7 +36,18 @@ import {
   Sparkles,
   Zap,
   Shield,
+  Pencil,
+  ArrowLeftRight,
+  Check,
 } from "lucide-react";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogFooter,
+} from "@/components/ui/dialog";
+import { Label } from "@/components/ui/label";
 
 const LAYOUT_KEY = "zebvix:futures:layout";
 const FAV_KEY = "zebvix:futures:favorites";
@@ -288,8 +299,17 @@ export default function Futures() {
   const [tpPrice, setTpPrice] = useState("");
   const [slPrice, setSlPrice] = useState("");
   const [reduceOnly, setReduceOnly] = useState(false);
-  const [bottomTab, setBottomTab] = useState<"positions" | "open" | "history">("positions");
+  const [bottomTab, setBottomTab] = useState<"positions" | "open" | "history" | "trades">("positions");
   const [pairScope, setPairScope] = useState<"this" | "all">("this");
+
+  // SL/TP edit state
+  const [sltpEditPos, setSltpEditPos] = useState<any>(null);
+  const [sltpEditSl, setSltpEditSl] = useState("");
+  const [sltpEditTp, setSltpEditTp] = useState("");
+
+  // Transfer dialog state
+  const [transferOpen, setTransferOpen] = useState(false);
+  const [transferAmount, setTransferAmount] = useState("");
 
   const [futuresSuccess, setFuturesSuccess] = useState<GenericSuccess | null>(null);
   const [layoutMode, setLayoutMode] = useState<LayoutMode>(() => {
@@ -399,6 +419,41 @@ export default function Futures() {
     return [];
   }, [historyQuery.data]);
 
+  // Trade fills (actual executions, taker + maker)
+  const tradesQuery = useQuery<any>({
+    queryKey: ["futures", "trades", base, quote, bottomTab, pairScope],
+    queryFn: () => pairScope === "this"
+      ? get(`/futures/trades?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&limit=50`)
+      : get(`/futures/trades?limit=50`),
+    enabled: !!user && bottomTab === "trades",
+    refetchInterval: 10000,
+  });
+  const tradesRows: any[] = useMemo(() => {
+    const d = tradesQuery.data;
+    if (!d) return [];
+    if (Array.isArray(d)) return d;
+    if (Array.isArray(d.data)) return d.data;
+    return [];
+  }, [tradesQuery.data]);
+
+  // Live funding rate for the current pair
+  const fundingQuery = useQuery<any>({
+    queryKey: ["futures", "funding-rates", base, quote],
+    queryFn: () => get(`/futures/funding-rates?currency=${encodeURIComponent(base)}&pair=${encodeURIComponent(quote)}&limit=2`),
+    refetchInterval: 60000,
+    staleTime: 30000,
+  });
+  const fundingRows: any[] = useMemo(() => {
+    const d = fundingQuery.data;
+    if (!d) return [];
+    if (Array.isArray(d)) return d;
+    if (Array.isArray(d.data)) return d.data;
+    return [];
+  }, [fundingQuery.data]);
+  const latestFunding = fundingRows[0] ?? null;
+  const fundingRate = latestFunding ? Number(latestFunding.rate) * 100 : null; // as %
+  const fundingHours = latestFunding?.intervalHours ?? 8;
+
   // ─── Mutations ───────────────────────────────
   const apiSide = side === "long" ? "buy" : "sell";
 
@@ -471,6 +526,34 @@ export default function Futures() {
     mutationFn: (lv: number) => post("/futures/leverage", { currency: base, pair: quote, leverage: lv }),
     onSuccess: (_d: any, lv: number) => toast.success(`Leverage set to ${lv}×`),
     onError: (err: any) => toast.error(err?.message || "Leverage update failed"),
+  });
+
+  const transferMutation = useMutation({
+    mutationFn: (amt: number) => post("/transfer", { fromWallet: "spot", toWallet: "futures", coinSymbol: quote, amount: amt }),
+    onSuccess: () => {
+      toast.success(`Transferred ${transferAmount} ${quote} to Futures`);
+      setTransferOpen(false);
+      setTransferAmount("");
+      qc.invalidateQueries({ queryKey: ["wallet"] });
+    },
+    onError: (err: any) => toast.error(err?.error || err?.message || "Transfer failed"),
+  });
+
+  const sltpMutation = useMutation({
+    mutationFn: ({ posId, sl, tp }: { posId: number; sl: string; tp: string }) =>
+      api(`/futures/position/${posId}/sltp`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          stopLossPrice:  sl  !== "" ? Number(sl)  : null,
+          takeProfitPrice: tp !== "" ? Number(tp) : null,
+        }),
+      }),
+    onSuccess: () => {
+      toast.success("SL/TP updated");
+      setSltpEditPos(null);
+      qc.invalidateQueries({ queryKey: ["futures", "positions"] });
+    },
+    onError: (err: any) => toast.error(err?.message || "SL/TP update failed"),
   });
 
   // ─── Order entry math ────────────────────────
@@ -547,6 +630,9 @@ export default function Futures() {
           <TabsTrigger value="history" className="text-xs h-9 px-3 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:text-foreground rounded-none">
             Order History
           </TabsTrigger>
+          <TabsTrigger value="trades" className="text-xs h-9 px-3 data-[state=active]:bg-transparent data-[state=active]:shadow-none data-[state=active]:border-b-2 data-[state=active]:border-primary data-[state=active]:text-foreground rounded-none">
+            Trade Fills
+          </TabsTrigger>
         </TabsList>
         <div className="flex items-center gap-2">
           {/* Pair scope toggle */}
@@ -589,6 +675,11 @@ export default function Futures() {
           mark={lastPx}
           onClose={(p) => closeMutation.mutate(p)}
           closingId={closeMutation.variables?.id as any}
+          onEditSltp={(p) => {
+            setSltpEditPos(p);
+            setSltpEditSl(p.stopLoss ?? "");
+            setSltpEditTp(p.takeProfit ?? "");
+          }}
         />
       </TabsContent>
       <TabsContent value="open" className="flex-1 m-0 overflow-auto">
@@ -611,6 +702,16 @@ export default function Futures() {
           isFetching={historyQuery.isFetching && !historyQuery.data}
           onRetry={() => historyQuery.refetch()}
           mode="history"
+        />
+      </TabsContent>
+      <TabsContent value="trades" className="flex-1 m-0 overflow-auto">
+        <TradesTable
+          rows={tradesRows}
+          loggedOut={!user}
+          isError={tradesQuery.isError}
+          isFetching={tradesQuery.isFetching && !tradesQuery.data}
+          onRetry={() => tradesQuery.refetch()}
+          quote={quote}
         />
       </TabsContent>
     </Tabs>
@@ -668,8 +769,14 @@ export default function Futures() {
           <HeaderStat label={`24h Vol (${quote})`}>{fmtCompact(quoteVol, quote === "INR" ? "₹" : "")}{quote !== "INR" && quote ? ` ${quote}` : ""}</HeaderStat>
 
           {!isSimple && (
-            <HeaderStat label="Funding · Next">
-              <span className="text-muted-foreground">— · 8h</span>
+            <HeaderStat label={`Funding · ${fundingHours}h`}>
+              {fundingRate !== null ? (
+                <span className={fundingRate >= 0 ? "text-success" : "text-destructive"}>
+                  {fundingRate >= 0 ? "+" : ""}{fundingRate.toFixed(4)}%
+                </span>
+              ) : (
+                <span className="text-muted-foreground">—</span>
+              )}
             </HeaderStat>
           )}
 
@@ -1064,9 +1171,21 @@ export default function Futures() {
 
             {/* Stats */}
             <div className="space-y-1 text-xs border-t border-border pt-3">
-              <div className="flex justify-between">
+              <div className="flex justify-between items-center">
                 <span className="text-muted-foreground">Available</span>
-                <span className="tabular-nums">{fmtNum(collateral, 2)} {quote}</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="tabular-nums">{fmtNum(collateral, 2)} {quote}</span>
+                  {user && (
+                    <button
+                      type="button"
+                      onClick={() => setTransferOpen(true)}
+                      title="Transfer from Spot to Futures"
+                      className="text-primary hover:text-primary/80 flex-shrink-0"
+                    >
+                      <ArrowLeftRight className="h-3 w-3" />
+                    </button>
+                  )}
+                </div>
               </div>
               <div className="flex justify-between">
                 <span className="text-muted-foreground">Buying Power</span>
@@ -1153,6 +1272,100 @@ export default function Futures() {
         onClose={() => setFuturesSuccess(null)}
         payload={futuresSuccess}
       />
+
+      {/* ── SL/TP Edit Dialog ── */}
+      <Dialog open={sltpEditPos !== null} onOpenChange={(o) => { if (!o) setSltpEditPos(null); }}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Edit Stop Loss / Take Profit</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="text-xs text-muted-foreground">
+              Position: <span className="font-semibold text-foreground">{String(sltpEditPos?.symbol ?? "")}</span>
+              {" · "}
+              <span className={String(sltpEditPos?.side ?? "").toLowerCase() === "long" ? "text-success" : "text-destructive"}>
+                {String(sltpEditPos?.side ?? "").toUpperCase()}
+              </span>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-success">Take Profit Price</Label>
+              <div className="relative">
+                <Input
+                  type="number"
+                  value={sltpEditTp}
+                  onChange={(e) => setSltpEditTp(e.target.value)}
+                  placeholder="Leave blank to clear"
+                  className="font-mono h-8 text-xs pr-14"
+                  step="any"
+                />
+                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{quote}</span>
+              </div>
+            </div>
+            <div className="space-y-1">
+              <Label className="text-xs text-destructive">Stop Loss Price</Label>
+              <div className="relative">
+                <Input
+                  type="number"
+                  value={sltpEditSl}
+                  onChange={(e) => setSltpEditSl(e.target.value)}
+                  placeholder="Leave blank to clear"
+                  className="font-mono h-8 text-xs pr-14"
+                  step="any"
+                />
+                <span className="absolute right-2 top-1/2 -translate-y-1/2 text-[10px] text-muted-foreground">{quote}</span>
+              </div>
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setSltpEditPos(null)}>Cancel</Button>
+            <Button
+              size="sm"
+              className="h-8 text-xs"
+              disabled={sltpMutation.isPending}
+              onClick={() => {
+                if (!sltpEditPos) return;
+                sltpMutation.mutate({ posId: Number(sltpEditPos.id), sl: sltpEditSl, tp: sltpEditTp });
+              }}
+            >
+              {sltpMutation.isPending ? "Saving…" : <><Check className="h-3 w-3 mr-1" />Save SL/TP</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      {/* ── Transfer Dialog ── */}
+      <Dialog open={transferOpen} onOpenChange={setTransferOpen}>
+        <DialogContent className="max-w-sm">
+          <DialogHeader>
+            <DialogTitle className="text-sm">Transfer to Futures Wallet</DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3 py-1">
+            <div className="text-xs text-muted-foreground">Move {quote} from your Spot wallet to your Futures wallet.</div>
+            <div className="space-y-1">
+              <Label className="text-xs">Amount ({quote})</Label>
+              <Input
+                type="number"
+                value={transferAmount}
+                onChange={(e) => setTransferAmount(e.target.value)}
+                placeholder="0.00"
+                className="font-mono h-8 text-xs"
+                step="any"
+              />
+            </div>
+          </div>
+          <DialogFooter className="gap-2 sm:gap-0">
+            <Button variant="ghost" size="sm" className="h-8 text-xs" onClick={() => setTransferOpen(false)}>Cancel</Button>
+            <Button
+              size="sm"
+              className="h-8 text-xs"
+              disabled={transferMutation.isPending || !(Number(transferAmount) > 0)}
+              onClick={() => transferMutation.mutate(Number(transferAmount))}
+            >
+              {transferMutation.isPending ? "Transferring…" : <><ArrowLeftRight className="h-3 w-3 mr-1" />Transfer</>}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
@@ -1169,6 +1382,7 @@ function PositionsTable({
   mark,
   onClose,
   closingId,
+  onEditSltp,
 }: {
   rows: any[];
   loggedOut: boolean;
@@ -1178,6 +1392,7 @@ function PositionsTable({
   mark: number;
   onClose: (p: any) => void;
   closingId?: string | number;
+  onEditSltp?: (p: any) => void;
 }) {
   if (loggedOut) {
     return (
@@ -1213,6 +1428,7 @@ function PositionsTable({
           <th className="text-right px-2 py-1.5 font-medium">Liq.</th>
           <th className="text-right px-2 py-1.5 font-medium">Margin</th>
           <th className="text-right px-2 py-1.5 font-medium">PnL (ROE)</th>
+          <th className="text-right px-2 py-1.5 font-medium">SL/TP</th>
           <th className="text-right px-3 py-1.5 font-medium">Action</th>
         </tr>
       </thead>
@@ -1243,6 +1459,20 @@ function PositionsTable({
               <td className={`px-2 py-1.5 text-right font-mono tabular-nums ${pnl >= 0 ? "text-success" : "text-destructive"}`}>
                 {pnl >= 0 ? "+" : ""}{fmtNum(pnl, 2)}
                 <span className="block text-[10px] opacity-75">({pnl >= 0 ? "+" : ""}{roe.toFixed(2)}%)</span>
+              </td>
+              <td className="px-2 py-1.5 text-right">
+                <button
+                  className="inline-flex items-center gap-0.5 text-muted-foreground hover:text-primary text-[10px] px-1 py-0.5 rounded hover:bg-muted/40 transition-colors"
+                  onClick={() => onEditSltp?.(p)}
+                  title="Edit Stop Loss / Take Profit"
+                >
+                  <Pencil className="h-2.5 w-2.5" />
+                  <span className="font-mono">
+                    {p.stopLoss || p.takeProfit
+                      ? <span className="text-success">Set</span>
+                      : "—"}
+                  </span>
+                </button>
               </td>
               <td className="px-3 py-1.5 text-right">
                 <button
@@ -1375,6 +1605,84 @@ function OrdersTable({
                   </button>
                 </td>
               )}
+            </tr>
+          );
+        })}
+      </tbody>
+    </table>
+  );
+}
+
+// ──────────────────────────────────────────────────────────────────
+// Trade fills table
+// ──────────────────────────────────────────────────────────────────
+function TradesTable({
+  rows,
+  loggedOut,
+  isError,
+  isFetching,
+  onRetry,
+  quote,
+}: {
+  rows: any[];
+  loggedOut: boolean;
+  isError: boolean;
+  isFetching: boolean;
+  onRetry: () => void;
+  quote: string;
+}) {
+  if (loggedOut) {
+    return (
+      <div className="px-4 py-6 text-xs text-center text-muted-foreground">
+        <a href="/login" className="text-primary hover:underline">Log in</a> to see your trade fills.
+      </div>
+    );
+  }
+  if (isError) {
+    return (
+      <div className="px-4 py-6 text-xs text-center space-y-2">
+        <div className="text-destructive font-semibold">⚠ Couldn't load trade fills.</div>
+        <Button size="sm" variant="outline" className="h-7 text-xs" onClick={onRetry}>Retry</Button>
+      </div>
+    );
+  }
+  if (isFetching && rows.length === 0) {
+    return <div className="px-4 py-6 text-xs text-center text-muted-foreground animate-pulse">Loading fills…</div>;
+  }
+  if (rows.length === 0) {
+    return <div className="px-4 py-6 text-xs text-center text-muted-foreground">No trade fills yet.</div>;
+  }
+  return (
+    <table className="w-full text-xs">
+      <thead className="bg-muted/20 text-[10px] uppercase tracking-wider text-muted-foreground sticky top-0">
+        <tr>
+          <th className="text-left px-3 py-1.5 font-medium">Symbol</th>
+          <th className="text-left px-2 py-1.5 font-medium">Side</th>
+          <th className="text-left px-2 py-1.5 font-medium">Role</th>
+          <th className="text-right px-2 py-1.5 font-medium">Price</th>
+          <th className="text-right px-2 py-1.5 font-medium">Qty</th>
+          <th className="text-right px-2 py-1.5 font-medium">Fee ({quote})</th>
+          <th className="text-right px-2 py-1.5 font-medium">Time</th>
+        </tr>
+      </thead>
+      <tbody>
+        {rows.map((t: any) => {
+          const sideStr = String(t.side || "buy").toLowerCase();
+          const isBuy = sideStr === "buy";
+          const ts = t.createdAt ? new Date(t.createdAt).getTime() : Date.now();
+          return (
+            <tr key={t.id} className="border-b border-border last:border-b-0 hover:bg-muted/15">
+              <td className="px-3 py-1.5 font-semibold whitespace-nowrap">{String(t.symbol ?? "")}</td>
+              <td className={`px-2 py-1.5 font-bold ${isBuy ? "text-success" : "text-destructive"}`}>
+                {isBuy ? "LONG" : "SHORT"}
+              </td>
+              <td className="px-2 py-1.5 text-muted-foreground capitalize">{String(t.role ?? "taker")}</td>
+              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(Number(t.price), 2)}</td>
+              <td className="px-2 py-1.5 text-right font-mono tabular-nums">{fmtNum(Number(t.qty), 4)}</td>
+              <td className="px-2 py-1.5 text-right font-mono tabular-nums text-muted-foreground">{fmtNum(Number(t.fee), 4)}</td>
+              <td className="px-2 py-1.5 text-right text-[10px] text-muted-foreground tabular-nums">
+                {new Date(ts).toLocaleString([], { month: "short", day: "numeric", hour: "2-digit", minute: "2-digit", hour12: false })}
+              </td>
             </tr>
           );
         })}
