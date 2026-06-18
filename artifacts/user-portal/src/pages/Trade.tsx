@@ -429,8 +429,11 @@ export default function Trade() {
   }, [walletData]);
   const findWallet = (sym: string) => {
     const matches = wallets.filter(w => (w.currency || w.symbol || w.coin) === sym);
-    // For spot trading, prefer SPOT-type wallet over FUTURES/FIAT
-    return matches.find(w => w.type === "SPOT") ?? matches[0];
+    // INR spot orders use the FIAT (inr) wallet on the server side; every other
+    // currency uses the SPOT wallet. Match that preference here so the displayed
+    // balance reflects what the order engine will actually debit.
+    const preferType = sym === "INR" ? "FIAT" : "SPOT";
+    return matches.find(w => w.type === preferType) ?? matches[0];
   };
   const availOf = (w: any) => {
     if (!w) return 0;
