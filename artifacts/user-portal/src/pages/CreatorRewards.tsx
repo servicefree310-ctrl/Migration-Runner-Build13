@@ -343,7 +343,7 @@ export default function CreatorRewards() {
               </div>
               <div>
                 <div className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Creator Reward</div>
-                <div className="text-4xl font-black text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.6)]">10 USDT</div>
+                <div className="text-4xl font-black text-amber-400 drop-shadow-[0_0_16px_rgba(245,158,11,0.6)]">{settings?.baseRewardUsdt ?? 10} USDT</div>
                 <div className="text-xs text-muted-foreground mt-1">Per approved video</div>
               </div>
             </div>
@@ -357,7 +357,7 @@ export default function CreatorRewards() {
               </div>
               <div>
                 <div className="text-xs text-muted-foreground uppercase tracking-widest font-semibold mb-1">Referral Reward</div>
-                <div className="text-4xl font-black text-emerald-400 drop-shadow-[0_0_16px_rgba(16,185,129,0.6)]">15 USDT</div>
+                <div className="text-4xl font-black text-emerald-400 drop-shadow-[0_0_16px_rgba(16,185,129,0.6)]">{settings?.referralRewardUsdt ?? 15} USDT</div>
                 <div className="text-xs text-muted-foreground mt-1">Per referred user who completes KYC + first trade</div>
               </div>
             </div>
